@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <ClCompile Include="VertexShader.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="main.cpp"><Filter>Source Files</Filter></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="VdjPlugin8.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="VdjVideo8.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="VertexArt.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="VertexShader.h"><Filter>Header Files</Filter></ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="Source Files"><UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier><Extensions>cpp;c;cc;cxx</Extensions></Filter>
+    <Filter Include="Header Files"><UniqueIdentifier>{93995380-89BD-4b04-88EB-5A56F6C9D9A9}</UniqueIdentifier><Extensions>h;hh;hpp;hxx;inl</Extensions></Filter>
+    <Filter Include="Resource Files"><UniqueIdentifier>{67DA6AB7-F800-4c08-8B7A-83BD0F3E2F9F}</UniqueIdentifier><Extensions>rc;ico;cur;bmp;dlg;rc2</Extensions></Filter>
+  </ItemGroup>
+</Project>

@@ -1,0 +1,47 @@
+// Minimal resource script for the VertexArt plugin.
+// Legacy pixel-shader CSO/HLSL resources were removed because the current
+// plugin compiles its vertex-art shaders at runtime.
+#pragma code_page(65001)
+
+#include "resource.h"
+#include "winres.h"
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 2,4,4,0
+ PRODUCTVERSION 8,0,0,0
+ FILEFLAGSMASK 0x3fL
+#ifdef _DEBUG
+ FILEFLAGS 0x1L
+#else
+ FILEFLAGS 0x0L
+#endif
+ FILEOS 0x40004L
+ FILETYPE 0x0L
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040c04b0"
+        BEGIN
+            VALUE "CompanyName", "http://www.virtualdj.com/blog/djcel"
+            VALUE "FileDescription", "VirtualDJ Video Effect"
+            VALUE "FileVersion", "2.4.4.0"
+            VALUE "InternalName", "PixelShader8"
+            VALUE "LegalCopyright", "Copyright (C) 2026 djcel"
+            VALUE "OriginalFilename", "PixelShader8"
+            VALUE "ProductName", "VirtualDJ"
+            VALUE "ProductVersion", "8.0.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x40c, 1200
+    END
+END
+
+
+
+#ifndef APSTUDIO_INVOKED
+#endif
