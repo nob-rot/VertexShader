@@ -2348,6 +2348,111 @@ float4 GetColor(uint logicalIndex, float vertexCount, float t)
 }
 )";
 
+	static const char* g_VertexArt_InfiniteZoom_Source = R"(
+#define VA_PI 3.14159265358979323846f
+#define VA_K 1.323f
+
+float2 va_rot2(float2 p, float a)
+{
+    float s = sin(a);
+    float c = cos(a);
+    return float2(p.x * s - p.y * c, p.x * c + p.y * s);
+}
+
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float totalQuads = floor(vertexCount / 6.0f);
+    float aspect = FX_Width / max(FX_Height, 1.0f);
+    
+    float gridY = floor(sqrt(totalQuads / aspect));
+    float gridX = floor(totalQuads / max(gridY, 1.0f));
+    
+    uint quadIdx = logicalIndex / 6u;
+    uint vertIdx = logicalIndex % 6u;
+    
+    float qx = fmod((float)quadIdx, gridX);
+    float qy = floor((float)quadIdx / gridX);
+    
+    float2 corner = float2(0.0f, 0.0f);
+    if (vertIdx == 1u || vertIdx == 3u)      corner = float2(1.0f, 0.0f);
+    else if (vertIdx == 2u || vertIdx == 5u) corner = float2(0.0f, 1.0f);
+    else if (vertIdx == 4u)                  corner = float2(1.0f, 1.0f);
+    
+    float posX = ((qx + corner.x) / gridX) * 2.0f - 1.0f;
+    float posY = ((qy + corner.y) / gridY) * 2.0f - 1.0f;
+    
+    return float4(posX, posY, 0.0f, 1.0f);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float totalQuads = floor(vertexCount / 6.0f);
+    float aspect = FX_Width / max(FX_Height, 1.0f);
+    
+    float gridY = floor(sqrt(totalQuads / aspect));
+    float gridX = floor(totalQuads / max(gridY, 1.0f));
+    
+    uint quadIdx = logicalIndex / 6u;
+    uint vertIdx = logicalIndex % 6u;
+    
+    float qx = fmod((float)quadIdx, gridX);
+    float qy = floor((float)quadIdx / gridX);
+    
+    float2 corner = float2(0.0f, 0.0f);
+    if (vertIdx == 1u || vertIdx == 3u)      corner = float2(1.0f, 0.0f);
+    else if (vertIdx == 2u || vertIdx == 5u) corner = float2(0.0f, 1.0f);
+    else if (vertIdx == 4u)                  corner = float2(1.0f, 1.0f);
+    
+    float posX = ((qx + corner.x) / gridX) * 2.0f - 1.0f;
+    float posY = ((qy + corner.y) / gridY) * 2.0f - 1.0f;
+    
+    float2 centered = float2(posX * FX_Width, posY * FX_Height);
+    float2 uv = float2(posX * aspect, posY);
+    
+    // Logarithmic scale calculation
+    float scale = 1.0f / pow(VA_K, frac(t / 3.0f) * 6.0f + 3.0f);
+    uv *= scale;
+    uv = va_rot2(uv, VA_PI * t / 6.0f);
+    
+    int stepCount = 0;
+    float boundaryUVY = 0.0f;
+    
+    // 40-step rotation loop matching original GLSL geometry
+    [unroll(40)]
+    for (int i = 0; i < 40; i++) {
+        uv = va_rot2(uv, VA_PI / 6.0f) * VA_K;
+        if (uv.y > 1.0f) {
+            stepCount = i;
+            boundaryUVY = uv.y;
+            break;
+        }
+    }
+    
+    scale *= pow(VA_K, (float)stepCount);
+    
+    // Smooth boundary ramp at uv.y = 1.0 to eliminate diagonal quad shearing
+    float edgeRamp = (boundaryUVY - 1.0f) / scale * FX_Height / 3.0f;
+    float grey = saturate(edgeRamp);
+    
+    if (stepCount % 2 == 1) {
+        grey = 1.0f - grey;
+    }
+    
+    // Center blend (20px radius)
+    float len = dot(centered, centered);
+    if (len < 400.0f) {
+        grey = lerp(0.5f, grey, sqrt(len) / 20.0f);
+    }
+    
+    grey = saturate(grey);
+    
+    // Yellow tint output
+    return float4(grey, grey * 0.90f, 0.0f, 1.0f);
+}
+)";
+
+
+
 static const VertexArtShaderDef g_VertexArtShaders[] = {
 	{ L"Spiral",				g_VertexArt_Spiral_Source,				VERTEXART_TOPOLOGY_POINTS,		1000,	0,		0,		0,		0,		0,		0	},
 	{ L"Grid",					g_VertexArt_Grid_Source,				VERTEXART_TOPOLOGY_POINTS,		2500,	0,		0,		0,		0,		0,		0	},
@@ -2370,6 +2475,9 @@ static const VertexArtShaderDef g_VertexArtShaders[] = {
 	{ L"dotto-chouhoukei",		g_VertexArt_DottoChouhoukei_Source,		VERTEXART_TOPOLOGY_POINTS,		100000,	255,	0,		0,		0,		0,		240	},
 	{ L"eyeballs",				g_VertexArt_Eyeballs_Source,			VERTEXART_TOPOLOGY_TRIANGLE,	28800,	64,		255,	0,		0,		0,		240	},
 	{ L"eyeballs2",				g_VertexArt_Eyeballs_Source2,			VERTEXART_TOPOLOGY_TRIANGLE,	14400,	255,	64,		8,		0,		0,		240	},
+	{ L"infinite_zoom", g_VertexArt_InfiniteZoom_Source, VERTEXART_TOPOLOGY_LINE, 99840, 0, 0, 0, 0, 0, 0 },
+
+
 
 
 };
