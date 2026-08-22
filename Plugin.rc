@@ -25,12 +25,12 @@ BEGIN
     BEGIN
         BLOCK "040c04b0"
         BEGIN
-            VALUE "CompanyName", "http://www.virtualdj.com/blog/djcel"
+            VALUE "CompanyName", "locoDog"
             VALUE "FileDescription", "VirtualDJ Video Effect"
             VALUE "FileVersion", "2.4.4.0"
             VALUE "InternalName", "PixelShader8"
-            VALUE "LegalCopyright", "Copyright (C) 2026 djcel"
-            VALUE "OriginalFilename", "PixelShader8"
+            VALUE "LegalCopyright", "Copyright (C) 2026 locoDog"
+            VALUE "OriginalFilename", "vertexShader"
             VALUE "ProductName", "VirtualDJ"
             VALUE "ProductVersion", "8.0.0.0"
         END

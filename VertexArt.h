@@ -2452,6 +2452,359 @@ float4 GetColor(uint logicalIndex, float vertexCount, float t)
 )";
 
 
+static const char* g_VertexArt_RotatingCubes_Source = R"(
+float va_mod(float x, float y)
+{
+    return x - y * floor(x / y);
+}
+
+float3 getCubeVertex(uint vertIdx)
+{
+    uint face = vertIdx / 6u;
+    uint v    = vertIdx % 6u;
+    
+    // Standard quad UV coordinates [-0.5, 0.5]
+    float2 uv = float2(-0.5f, -0.5f);
+    if (v == 1u || v == 3u)      uv = float2( 0.5f, -0.5f);
+    else if (v == 2u || v == 5u) uv = float2(-0.5f,  0.5f);
+    else if (v == 4u)                  uv = float2( 0.5f,  0.5f);
+
+    // Construct 3D unit cube coordinates for 6 faces
+    if (face == 0u) return float3( uv.x,  uv.y,  0.5f); // Front
+    if (face == 1u) return float3(-uv.x,  uv.y, -0.5f); // Back
+    if (face == 2u) return float3( 0.5f,  uv.y, -uv.x); // Right
+    if (face == 3u) return float3(-0.5f,  uv.y,  uv.x); // Left
+    if (face == 4u) return float3( uv.x,  0.5f, -uv.y); // Top
+    return float3(uv.x, -0.5f,  uv.y);                 // Bottom
+}
+
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float aspect = FX_Width / max(FX_Height, 1.0f);
+    
+    // Fixed 6x4 grid of cubes (24 cubes total = 864 vertices)
+    float gridX = 6.0f;
+    float gridY = 4.0f;
+    float totalCubes = gridX * gridY;
+    
+    uint cubeIdx = logicalIndex / 36u;
+    uint vertIdx = logicalIndex % 36u;
+    
+    float qIdx = va_mod((float)cubeIdx, totalCubes);
+    float qx = va_mod(qIdx, gridX);
+    float qy = floor(qIdx / gridX);
+    
+    // Local 3D vertex position
+    float3 p = getCubeVertex(vertIdx);
+    
+    // Smooth 3D rotation (Y and X axes)
+    float ay = t * 1.5f + (qx + qy) * 0.2f;
+    float ax = t * 1.0f + (qx - qy) * 0.2f;
+    
+    float cy = cos(ay), sy = sin(ay);
+    float cx = cos(ax), sx = sin(ax);
+    
+    // Apply Y-axis rotation
+    p = float3(cy * p.x + sy * p.z, p.y, -sy * p.x + cy * p.z);
+    // Apply X-axis rotation
+    p = float3(p.x, cx * p.y - sx * p.z, sx * p.y + cx * p.z);
+    
+    // Grid cell dimensions in NDC [-1, 1]
+    float Dy = 2.0f / gridY;
+    float Dx = Dy / aspect;
+    
+    // Grid cell centers
+    float centerX = (qx - (gridX - 1.0f) * 0.5f) * Dx;
+    float centerY = (qy - (gridY - 1.0f) * 0.5f) * Dy;
+    
+    // Orthographic projection: scale linearly without W-division
+    float cubeScale = Dy * 0.35f;
+    float posX = centerX + (p.x * cubeScale / aspect);
+    float posY = centerY + (p.y * cubeScale);
+    
+    // Pure 2D NDC output (W = 1.0 prevents perspective sub-pixel distortion)
+    return float4(posX, posY, 0.0f, 1.0f);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    uint faceIdx = (logicalIndex % 36u) / 6u;
+    
+    // Flat solid shades per cube face (no lit gradients)
+    float3 faceColors[6] = {
+        float3(1.0f, 0.85f, 0.0f), // Front: Bright Yellow
+        float3(0.7f, 0.55f, 0.0f), // Back: Dark Yellow
+        float3(0.9f, 0.75f, 0.0f), // Right: Light-Medium Yellow
+        float3(0.8f, 0.65f, 0.0f), // Left: Medium Yellow
+        float3(1.0f, 0.95f, 0.3f), // Top: Highlight Yellow
+        float3(0.6f, 0.45f, 0.0f)  // Bottom: Shadow Yellow
+    };
+    
+    return float4(faceColors[faceIdx], 1.0f);
+}
+)";
+
+static const char* g_VertexArt_RollingTriangles_Source = R"(
+#define VA_PI 3.14159265358979323846f
+
+float va_mod(float x, float y)
+{
+    return x - y * floor(x / y);
+}
+
+float W_func(float a, float timeVal)
+{
+    float m = va_mod(a + timeVal, 2.0f);
+    return 2.0f * cos((m - 1.0f) * 1.0471975512f); // 1.0471975512 ≈ pi / 3
+}
+
+float EvalT(float x, float y, float timeVal, float height)
+{
+    float angle = atan2(y, x);
+    float w = W_func(-0.954929658f * angle, timeVal); // -0.954929658 ≈ -3 / pi
+    float len = length(float2(x, y));
+    return max(0.0f, 1.0f - len * w) * (height / 20.0f);
+}
+
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float totalQuads = floor(vertexCount / 6.0f);
+    float aspect = FX_Width / max(FX_Height, 1.0f);
+    
+    float gridY = floor(sqrt(totalQuads / aspect));
+    float gridX = floor(totalQuads / max(gridY, 1.0f));
+    
+    uint quadIdx = logicalIndex / 6u;
+    uint vertIdx = logicalIndex % 6u;
+    
+    float qx = fmod((float)quadIdx, gridX);
+    float qy = floor((float)quadIdx / gridX);
+    
+    float2 corner = float2(0.0f, 0.0f);
+    if (vertIdx == 1u || vertIdx == 3u)      corner = float2(1.0f, 0.0f);
+    else if (vertIdx == 2u || vertIdx == 5u) corner = float2(0.0f, 1.0f);
+    else if (vertIdx == 4u)                  corner = float2(1.0f, 1.0f);
+    
+    float posX = ((qx + corner.x) / gridX) * 2.0f - 1.0f;
+    float posY = ((qy + corner.y) / gridY) * 2.0f - 1.0f;
+    
+    return float4(posX, posY, 0.0f, 1.0f);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float totalQuads = floor(vertexCount / 6.0f);
+    float aspect = FX_Width / max(FX_Height, 1.0f);
+    
+    float gridY = floor(sqrt(totalQuads / aspect));
+    float gridX = floor(totalQuads / max(gridY, 1.0f));
+    
+    uint quadIdx = logicalIndex / 6u;
+    uint vertIdx = logicalIndex % 6u;
+    
+    float qx = fmod((float)quadIdx, gridX);
+    float qy = floor((float)quadIdx / gridX);
+    
+    float2 corner = float2(0.0f, 0.0f);
+    if (vertIdx == 1u || vertIdx == 3u)      corner = float2(1.0f, 0.0f);
+    else if (vertIdx == 2u || vertIdx == 5u) corner = float2(0.0f, 1.0f);
+    else if (vertIdx == 4u)                  corner = float2(1.0f, 1.0f);
+    
+    float posX = ((qx + corner.x) / gridX) * 2.0f - 1.0f;
+    float posY = ((qy + corner.y) / gridY) * 2.0f - 1.0f;
+    
+    float resY = max(FX_Height, 1.0f);
+    float resX = max(FX_Width, 1.0f);
+    
+    // Wave state parameters evaluated across time
+    float w0   = W_func(0.0f, t);
+    float w_p5 = W_func(0.5f, t);
+    float w_m5 = W_func(-0.5f, t);
+    float w1   = W_func(1.0f, t);
+    
+    // Normalized screen coordinate mapping
+    float2 U = 3.0f * abs(float2(posX * resX, posY * resY)) / resY - 0.5f * float2(w0, w_p5);
+    
+    float Y[3];
+    Y[0] = U.y;
+    Y[1] = w_m5 - U.y;
+    Y[2] = w_m5 + w_p5 + U.y;
+    
+    float X[4];
+    X[0] = U.x;
+    X[1] = w1 - U.x;
+    X[2] = -w1 - w0 + U.x;
+    X[3] = 2.0f * w1 + w0 - U.x;
+    
+    float totalVal = 0.0f;
+    
+    [unroll]
+    for (int j = 0; j < 3; j++) {
+        [unroll]
+        for (int i = 0; i < 4; i++) {
+            totalVal += EvalT(X[i], Y[j], t, resY);
+        }
+    }
+    
+    float c = cos(totalVal);
+    return float4(c, c, c, 1.0f);
+}
+)";
+
+static const char* g_VertexArt_BlackYellowGrid_Source = R"(
+#define VA_PI 3.14159265358979323846f
+
+float va_mod(float x, float y)
+{
+    return x - y * floor(x / y);
+}
+
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float aspect = FX_Width / max(FX_Height, 1.0f);
+    
+    // Fixed 4 vertical rows; horizontal count scales dynamically with aspect ratio
+    float gridY = 4.0f;
+    float Dy = 2.0f / gridY; // 0.5 height per cell
+    float Dx = Dy / aspect;  // Aspect-corrected width keeping 1:1 square ratio
+    
+    // Add 2 padding columns so diamonds bleed off left/right edges seamlessly
+    float gridX = ceil(aspect * gridY) + 2.0f;
+    float totalCells = gridX * gridY;
+    
+    uint quadIdx = logicalIndex / 6u;
+    uint vertIdx = logicalIndex % 6u;
+    
+    float qIdx = va_mod((float)quadIdx, totalCells);
+    float qx = va_mod(qIdx, gridX);
+    float qy = floor(qIdx / gridX);
+    
+    // Standard quad UV coordinates centered at origin [-0.5, 0.5]
+    float2 uv = float2(-0.5f, -0.5f);
+    if (vertIdx == 1u || vertIdx == 3u)      uv = float2( 0.5f, -0.5f);
+    else if (vertIdx == 2u || vertIdx == 5u) uv = float2(-0.5f,  0.5f);
+    else if (vertIdx == 4u)                  uv = float2( 0.5f,  0.5f);
+    
+    // Animation timing: 1 second smooth 90-degree rotation + 1 second hold
+    float cycle = floor(t / 2.0f);
+    float tSub = va_mod(t, 2.0f);
+    float phase = smoothstep(0.0f, 1.0f, clamp(tSub, 0.0f, 1.0f));
+    float totalTurns = cycle + phase;
+    
+    // Base 45 deg angle (PI / 4) + accumulated 90 deg steps (PI / 2)
+    float angle = (VA_PI * 0.25f) + totalTurns * (VA_PI * 0.5f);
+    float ca = cos(angle), sa = sin(angle);
+    float2 rotUV = float2(uv.x * ca - uv.y * sa, uv.x * sa + uv.y * ca);
+    
+    // Position diamond centers centered across screen width
+    float centerX = (qx - (gridX - 1.0f) * 0.5f) * Dx;
+    float centerY = -1.0f + (qy + 0.5f) * Dy;
+    
+    // Scaled by 1/sqrt(2) ~ 0.70710678 to fit cell extents during rotation
+    float posX = centerX + rotUV.x * Dx * 0.70710678f;
+    float posY = centerY + rotUV.y * Dy * 0.70710678f;
+    
+    return float4(posX, posY, 0.0f, 1.0f);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    // Vibrant yellow matching reference image
+    return float4(1.0f, 0.835f, 0.0f, 1.0f);
+}
+)";
+
+static const char* g_VertexArt_NegativeSpace_Source = R"(
+#define VA_PI 3.14159265358979323846f
+
+float va_mod(float x, float y)
+{
+    return x - y * floor(x / y);
+}
+
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float aspect = FX_Width / max(FX_Height, 1.0f);
+    
+    float gridY = 4.0f;
+    float Dy = 2.0f / gridY; // 0.5 height per cell
+    float Dx = Dy / aspect;  // Aspect-corrected width keeping 1:1 square ratio
+    
+    // Add 2 padding columns so shapes tile off screen edges seamlessly
+    float gridX = ceil(aspect * gridY) + 2.0f;
+    float totalCells = gridX * gridY;
+    
+    uint quadIdx = logicalIndex / 6u;
+    uint vertIdx = logicalIndex % 6u;
+    
+    // 2-Layer rendering: Layer 0 = Yellow quads, Layer 1 = Black quads
+    bool isBlackLayer = ((float)quadIdx >= totalCells);
+    float rawCellIdx = isBlackLayer ? ((float)quadIdx - totalCells) : (float)quadIdx;
+    
+    float qx = va_mod(rawCellIdx, gridX);
+    float qy = floor(rawCellIdx / gridX);
+    
+    float check = va_mod(qx + qy, 2.0f);
+    
+    // Layer filtering: collapse unused quad slots to zero area
+    if (!isBlackLayer && check >= 1.0f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    if (isBlackLayer && check < 1.0f)   return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    
+    // Staggered timing loop (4-second master cycle)
+    float tCycle = va_mod(t, 4.0f);
+    float fullCycles = floor(t / 4.0f);
+    
+    // Yellow rotation: rotates 45 deg during [0s-1s] and [2s-3s], holds during [1s-2s] and [3s-4s]
+    float yP1 = smoothstep(0.0f, 1.0f, clamp(tCycle, 0.0f, 1.0f));
+    float yP2 = smoothstep(0.0f, 1.0f, clamp(tCycle - 2.0f, 0.0f, 1.0f));
+    float angleY = (fullCycles * 2.0f + yP1 + yP2) * (VA_PI * 0.25f);
+    
+    // Black negative space rotation: holds during [0s-1s] and [2s-3s], rotates 45 deg during [1s-2s] and [3s-4s]
+    float bP1 = smoothstep(0.0f, 1.0f, clamp(tCycle - 1.0f, 0.0f, 1.0f));
+    float bP2 = smoothstep(0.0f, 1.0f, clamp(tCycle - 3.0f, 0.0f, 1.0f));
+    float angleB = (fullCycles * 2.0f + bP1 + bP2) * (VA_PI * 0.25f);
+    
+    float angle = isBlackLayer ? angleB : angleY;
+    
+    // Quad local UV coordinates centered at origin [-0.5, 0.5]
+    float2 uv = float2(-0.5f, -0.5f);
+    if (vertIdx == 1u || vertIdx == 3u)      uv = float2( 0.5f, -0.5f);
+    else if (vertIdx == 2u || vertIdx == 5u) uv = float2(-0.5f,  0.5f);
+    else if (vertIdx == 4u)                  uv = float2( 0.5f,  0.5f);
+    
+    // Apply local rotation
+    float ca = cos(angle), sa = sin(angle);
+    float2 rotUV = float2(uv.x * ca - uv.y * sa, uv.x * sa + uv.y * ca);
+    
+    // Position cell centers
+    float centerX = (qx - (gridX - 1.0f) * 0.5f) * Dx;
+    float centerY = -1.0f + (qy + 0.5f) * Dy;
+    
+    // Scaled to fit tip-to-tip contact when at 45 degrees
+    float posX = centerX + rotUV.x * Dx * 0.70710678f;
+    float posY = centerY + rotUV.y * Dy * 0.70710678f;
+    
+    return float4(posX, posY, 0.0f, 1.0f);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float aspect = FX_Width / max(FX_Height, 1.0f);
+    float gridY = 4.0f;
+    float gridX = ceil(aspect * gridY) + 2.0f;
+    float totalCells = gridX * gridY;
+    
+    uint quadIdx = logicalIndex / 6u;
+    bool isBlackLayer = ((float)quadIdx >= totalCells);
+    
+    if (isBlackLayer)
+    {
+        return float4(0.0f, 0.0f, 0.0f, 1.0f); // True black (#000000)
+    }
+    
+    return float4(1.0f, 0.835f, 0.0f, 1.0f); // Vibrant yellow
+}
+)";
 
 static const VertexArtShaderDef g_VertexArtShaders[] = {
 	{ L"Spiral",				g_VertexArt_Spiral_Source,				VERTEXART_TOPOLOGY_POINTS,		1000,	0,		0,		0,		0,		0,		0	},
@@ -2475,10 +2828,11 @@ static const VertexArtShaderDef g_VertexArtShaders[] = {
 	{ L"dotto-chouhoukei",		g_VertexArt_DottoChouhoukei_Source,		VERTEXART_TOPOLOGY_POINTS,		100000,	255,	0,		0,		0,		0,		240	},
 	{ L"eyeballs",				g_VertexArt_Eyeballs_Source,			VERTEXART_TOPOLOGY_TRIANGLE,	28800,	64,		255,	0,		0,		0,		240	},
 	{ L"eyeballs2",				g_VertexArt_Eyeballs_Source2,			VERTEXART_TOPOLOGY_TRIANGLE,	14400,	255,	64,		8,		0,		0,		240	},
-	{ L"infinite_zoom", g_VertexArt_InfiniteZoom_Source, VERTEXART_TOPOLOGY_LINE, 99840, 0, 0, 0, 0, 0, 0 },
-
-
-
+	{ L"infinite_zoom",			g_VertexArt_InfiniteZoom_Source,		VERTEXART_TOPOLOGY_LINE,		99840, 0, 0, 0, 0, 0, 0 },
+	{ L"rotating_cubes",		g_VertexArt_RotatingCubes_Source,		VERTEXART_TOPOLOGY_TRIANGLE,	864, 0, 0, 0, 0, 0, 0 },
+	{ L"rolling_triangles",		g_VertexArt_RollingTriangles_Source,	VERTEXART_TOPOLOGY_TRIANGLE,	99840, 0, 0, 0, 0, 0, 0 },
+	{ L"black_yellow_grid", g_VertexArt_BlackYellowGrid_Source, VERTEXART_TOPOLOGY_TRIANGLE, 288, 0, 0, 0, 0, 0, 0 },
+	{ L"negative_space", g_VertexArt_NegativeSpace_Source, VERTEXART_TOPOLOGY_TRIANGLE, 576, 0, 0, 0, 0, 0, 0 },
 
 };
 
