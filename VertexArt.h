@@ -2714,7 +2714,7 @@ float4 GetColor(uint logicalIndex, float vertexCount, float t)
 }
 )";
 
-static const char* g_VertexArt_NegativeSpace_Source = R"(
+static const char* g_VertexArt_NegativeSpace_Source2 = R"(
 #define VA_PI 3.14159265358979323846f
 
 float va_mod(float x, float y)
@@ -2806,6 +2806,119 @@ float4 GetColor(uint logicalIndex, float vertexCount, float t)
 }
 )";
 
+
+static const char* g_VertexArt_NegativeSpace_Source = R"(
+#define VA_PI 3.14159265358979323846f
+
+float va_mod(float x, float y)
+{
+    return x - y * floor(x / y);
+}
+
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float aspect = FX_Width / max(FX_Height, 1.0f);
+    
+    uint quadIdx = logicalIndex / 6u;
+    uint vertIdx = logicalIndex % 6u;
+    
+    // Quad 0: Base Pink Background Layer (Z = 0.8)
+    if (quadIdx == 0u)
+    {
+        float2 bgUV = float2(-1.0f, -1.0f);
+        if (vertIdx == 1u || vertIdx == 3u)      bgUV = float2( 1.0f, -1.0f);
+        else if (vertIdx == 2u || vertIdx == 5u) bgUV = float2(-1.0f,  1.0f);
+        else if (vertIdx == 4u)                  bgUV = float2( 1.0f,  1.0f);
+        
+        return float4(bgUV, 0.8f, 1.0f);
+    }
+    
+    // Grid parameters
+    float gridY = 5.0f;
+    float Dy = 2.0f / (gridY - 1.0f); // 0.5 height per cell stride
+    float Dx = Dy / aspect;           // Aspect-corrected width keeping 1:1 ratio
+    
+    float gridX = ceil(aspect * (gridY - 1.0f)) + 3.0f;
+    float totalCells = gridX * gridY;
+    
+    float rawQuad = (float)(quadIdx - 1u);
+    bool isPinkLayer = (rawQuad >= totalCells);
+    float cellIdx = isPinkLayer ? (rawQuad - totalCells) : rawQuad;
+    
+    if (cellIdx >= totalCells) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    
+    float qx = va_mod(cellIdx, gridX);
+    float qy = floor(cellIdx / gridX);
+    
+    // Grid positioning
+    float centerX = (qx - (gridX - 1.0f) * 0.5f) * Dx;
+    float centerY = (qy - (gridY - 1.0f) * 0.5f) * Dy;
+    
+    // Black grid (Layer 1) is offset into the cell gaps
+    if (!isPinkLayer)
+    {
+        centerX += 0.5f * Dx;
+        centerY += 0.5f * Dy;
+    }
+    
+    // 1-Second step animation phase timing
+    float stepTime = 1.0f;
+    float k = floor(t / stepTime);
+    float subT = va_mod(t, stepTime);
+    float smoothT = smoothstep(0.0f, 1.0f, subT);
+    
+    // Black quads rotate on EVEN steps (0, 2, 4...)
+    float numBlackCompleted = floor((k + 1.0f) * 0.5f);
+    float activeBlack       = (va_mod(k, 2.0f) < 0.5f) ? smoothT : 0.0f;
+    float angleBlack        = (VA_PI * 0.25f) + (numBlackCompleted + activeBlack) * (VA_PI * 0.25f);
+    
+    // Pink quads rotate on ODD steps (1, 3, 5...)
+    float numPinkCompleted  = floor(k * 0.5f);
+    float activePink        = (va_mod(k, 2.0f) >= 0.5f) ? smoothT : 0.0f;
+    float anglePink         = (VA_PI * 0.25f) + (numPinkCompleted + activePink) * (VA_PI * 0.25f);
+    
+    float angle = isPinkLayer ? anglePink : angleBlack;
+    
+    // Standard quad UV coordinates [-0.5, 0.5]
+    float2 uv = float2(-0.5f, -0.5f);
+    if (vertIdx == 1u || vertIdx == 3u)      uv = float2( 0.5f, -0.5f);
+    else if (vertIdx == 2u || vertIdx == 5u) uv = float2(-0.5f,  0.5f);
+    else if (vertIdx == 4u)                  uv = float2( 0.5f,  0.5f);
+    
+    float ca = cos(angle), sa = sin(angle);
+    float2 rotUV = float2(uv.x * ca - uv.y * sa, uv.x * sa + uv.y * ca);
+    
+    // Sizing factor 1/sqrt(2) ~ 0.70710678 keeps 45-degree tips touching corner-to-corner
+    float posX = centerX + rotUV.x * Dx * 0.70710678f;
+    float posY = centerY + rotUV.y * Dy * 0.70710678f;
+    
+    // Depth ordering: Top = Pink Layer (Z=0.0), Middle = Black Layer (Z=0.4)
+    float depthZ = isPinkLayer ? 0.0f : 0.4f;
+    
+    return float4(posX, posY, depthZ, 1.0f);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float aspect = FX_Width / max(FX_Height, 1.0f);
+    float gridY = 5.0f;
+    float gridX = ceil(aspect * (gridY - 1.0f)) + 3.0f;
+    float totalCells = gridX * gridY;
+    
+    uint quadIdx = logicalIndex / 6u;
+    
+    float4 pink  = float4(1.0f, 0.467f, 0.878f, 1.0f); // Pink (#FF77E0)
+    float4 black = float4(0.0f, 0.0f, 0.0f, 1.0f);    // True black (#000000)
+    
+    if (quadIdx == 0u) return pink; // Background is always pink
+    
+    float rawQuad = (float)(quadIdx - 1u);
+    bool isPinkLayer = (rawQuad >= totalCells);
+    
+    // Constant colors per layer without color swapping
+    return isPinkLayer ? pink : black;
+}
+)";
 static const VertexArtShaderDef g_VertexArtShaders[] = {
 	{ L"Spiral",				g_VertexArt_Spiral_Source,				VERTEXART_TOPOLOGY_POINTS,		1000,	0,		0,		0,		0,		0,		0	},
 	{ L"Grid",					g_VertexArt_Grid_Source,				VERTEXART_TOPOLOGY_POINTS,		2500,	0,		0,		0,		0,		0,		0	},
@@ -2828,11 +2941,12 @@ static const VertexArtShaderDef g_VertexArtShaders[] = {
 	{ L"dotto-chouhoukei",		g_VertexArt_DottoChouhoukei_Source,		VERTEXART_TOPOLOGY_POINTS,		100000,	255,	0,		0,		0,		0,		240	},
 	{ L"eyeballs",				g_VertexArt_Eyeballs_Source,			VERTEXART_TOPOLOGY_TRIANGLE,	28800,	64,		255,	0,		0,		0,		240	},
 	{ L"eyeballs2",				g_VertexArt_Eyeballs_Source2,			VERTEXART_TOPOLOGY_TRIANGLE,	14400,	255,	64,		8,		0,		0,		240	},
-	{ L"infinite_zoom",			g_VertexArt_InfiniteZoom_Source,		VERTEXART_TOPOLOGY_LINE,		99840, 0, 0, 0, 0, 0, 0 },
-	{ L"rotating_cubes",		g_VertexArt_RotatingCubes_Source,		VERTEXART_TOPOLOGY_TRIANGLE,	864, 0, 0, 0, 0, 0, 0 },
-	{ L"rolling_triangles",		g_VertexArt_RollingTriangles_Source,	VERTEXART_TOPOLOGY_TRIANGLE,	99840, 0, 0, 0, 0, 0, 0 },
-	{ L"black_yellow_grid", g_VertexArt_BlackYellowGrid_Source, VERTEXART_TOPOLOGY_TRIANGLE, 288, 0, 0, 0, 0, 0, 0 },
-	{ L"negative_space", g_VertexArt_NegativeSpace_Source, VERTEXART_TOPOLOGY_TRIANGLE, 576, 0, 0, 0, 0, 0, 0 },
+	{ L"infinite_zoom",			g_VertexArt_InfiniteZoom_Source,		VERTEXART_TOPOLOGY_LINE,		99840,	0,		0,		0,		0,		0,		0	},
+	{ L"rotating_cubes",		g_VertexArt_RotatingCubes_Source,		VERTEXART_TOPOLOGY_TRIANGLE,	864,	0,		0,		0,		0,		0,		0	},
+	{ L"rolling_triangles",		g_VertexArt_RollingTriangles_Source,	VERTEXART_TOPOLOGY_TRIANGLE,	99840,	0,		0,		0,		0,		0,		0	},
+	{ L"black_yellow_grid",		g_VertexArt_BlackYellowGrid_Source,		VERTEXART_TOPOLOGY_TRIANGLE,	288,	0,		0,		0,		0,		0,		0	},
+	{ L"negative_space2",		g_VertexArt_NegativeSpace_Source2,		VERTEXART_TOPOLOGY_TRIANGLE,	576,	0,		0,		0,		0,		0,		0	},
+	{ L"negative_space",		g_VertexArt_NegativeSpace_Source,		VERTEXART_TOPOLOGY_TRIANGLE,	846,	0,		0,		0,		0,		0,		0	},
 
 };
 
