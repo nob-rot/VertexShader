@@ -2807,7 +2807,7 @@ float4 GetColor(uint logicalIndex, float vertexCount, float t)
 )";
 
 
-static const char* g_VertexArt_NegativeSpace_Source = R"(
+static const char* g_VertexArt_NegativeSpace_Source3 = R"(
 #define VA_PI 3.14159265358979323846f
 
 float va_mod(float x, float y)
@@ -2919,6 +2919,124 @@ float4 GetColor(uint logicalIndex, float vertexCount, float t)
     return isPinkLayer ? pink : black;
 }
 )";
+
+	static const char* g_VertexArt_NegativeSpace_Source = R"(
+#define VA_PI 3.14159265358979323846f
+
+float va_mod(float x, float y)
+{
+    return x - y * floor(x / y);
+}
+
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float aspect = FX_Width / max(FX_Height, 1.0f);
+    
+    uint quadIdx = logicalIndex / 6u;
+    uint vertIdx = logicalIndex % 6u;
+    
+    // Quad 0: Permanent Black Background Quad
+    if (quadIdx == 0u)
+    {
+        float2 bgUV = float2(-1.0f, -1.0f);
+        if (vertIdx == 1u || vertIdx == 3u)      bgUV = float2( 1.0f, -1.0f);
+        else if (vertIdx == 2u || vertIdx == 5u) bgUV = float2(-1.0f,  1.0f);
+        else if (vertIdx == 4u)                  bgUV = float2( 1.0f,  1.0f);
+        
+        return float4(bgUV, 0.5f, 1.0f);
+    }
+    
+    // Grid Setup
+    float gridY = 5.0f;
+    float Dy = 2.0f / (gridY - 1.0f);
+    float Dx = Dy / aspect;
+    
+    float gridX = ceil(aspect * (gridY - 1.0f)) + 4.0f;
+    float totalCells = gridX * gridY;
+    
+    float cellIdx = va_mod((float)(quadIdx - 1u), totalCells);
+    float qx = va_mod(cellIdx, gridX);
+    float qy = floor(cellIdx / gridX);
+    
+    // 1 Second per 45-degree rotation phase
+    float stepTime = 1.0f;
+    float k = floor(t / stepTime);
+    float subT = va_mod(t, stepTime);
+    float smoothT = smoothstep(0.0f, 1.0f, subT);
+    
+    // Total continuous quad rotation angle
+    float totalAngle = (k + smoothT) * (VA_PI * 0.25f);
+    
+    // Calculate center translation caused by revolving around black gap centers
+    float kMod = va_mod(k, 8.0f);
+    int numOddDone = (int)floor(kMod / 2.0f);
+    
+    float2 baseGap = float2(0.5f * Dx, 0.5f * Dy);
+    float2 disp = float2(0.0f, 0.0f);
+    float ca45 = cos(VA_PI * 0.25f), sa45 = sin(VA_PI * 0.25f);
+    
+    for (int m = 0; m < 4; ++m)
+    {
+        if (m < numOddDone)
+        {
+            float rotStepAngle = (float)m * (VA_PI * 0.5f);
+            float caS = cos(rotStepAngle), saS = sin(rotStepAngle);
+            float2 gRot = float2(baseGap.x * caS - baseGap.y * saS, baseGap.x * saS + baseGap.y * caS);
+            float2 r45 = float2(gRot.x * ca45 - gRot.y * sa45, gRot.x * sa45 + gRot.y * ca45);
+            disp += (gRot - r45);
+        }
+    }
+    
+    // Active revolution around gap center during odd steps
+    if (va_mod(kMod, 2.0f) >= 0.5f)
+    {
+        float rotStepAngle = (float)numOddDone * (VA_PI * 0.5f);
+        float caS = cos(rotStepAngle), saS = sin(rotStepAngle);
+        float2 gRot = float2(baseGap.x * caS - baseGap.y * saS, baseGap.x * saS + baseGap.y * caS);
+        
+        float curAngle = smoothT * (VA_PI * 0.25f);
+        float caC = cos(curAngle), saC = sin(curAngle);
+        float2 rCur = float2(gRot.x * caC - gRot.y * saC, gRot.x * saC + gRot.y * caC);
+        disp += (gRot - rCur);
+    }
+    
+    // Grid Center Position
+    float centerX = (qx - (gridX - 1.0f) * 0.5f) * Dx + disp.x;
+    float centerY = (qy - (gridY - 1.0f) * 0.5f) * Dy + disp.y;
+    
+    // Quad local UV coordinates [-0.5, 0.5]
+    float2 uv = float2(-0.5f, -0.5f);
+    if (vertIdx == 1u || vertIdx == 3u)      uv = float2( 0.5f, -0.5f);
+    else if (vertIdx == 2u || vertIdx == 5u) uv = float2(-0.5f,  0.5f);
+    else if (vertIdx == 4u)                  uv = float2( 0.5f,  0.5f);
+    
+    float ca = cos(totalAngle), sa = sin(totalAngle);
+    float2 rotUV = float2(uv.x * ca - uv.y * sa, uv.x * sa + uv.y * ca);
+    
+    // Tip-to-tip contact scale factor (1 / sqrt(2) ~ 0.70710678)
+    float posX = centerX + rotUV.x * Dx * 0.70710678f;
+    float posY = centerY + rotUV.y * Dy * 0.70710678f;
+    
+    return float4(posX, posY, 0.0f, 1.0f);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    uint quadIdx = logicalIndex / 6u;
+    
+    // Quad 0: Permanent Black Background
+    if (quadIdx == 0u)
+    {
+        return float4(0.0f, 0.0f, 0.0f, 1.0f);
+    }
+    
+    // All Foreground Quads: Permanent Pink (#FF77E0)
+    return float4(1.0f, 0.467f, 0.878f, 1.0f);
+}
+)";
+
+
+
 static const VertexArtShaderDef g_VertexArtShaders[] = {
 	{ L"Spiral",				g_VertexArt_Spiral_Source,				VERTEXART_TOPOLOGY_POINTS,		1000,	0,		0,		0,		0,		0,		0	},
 	{ L"Grid",					g_VertexArt_Grid_Source,				VERTEXART_TOPOLOGY_POINTS,		2500,	0,		0,		0,		0,		0,		0	},
@@ -2946,7 +3064,8 @@ static const VertexArtShaderDef g_VertexArtShaders[] = {
 	{ L"rolling_triangles",		g_VertexArt_RollingTriangles_Source,	VERTEXART_TOPOLOGY_TRIANGLE,	99840,	0,		0,		0,		0,		0,		0	},
 	{ L"black_yellow_grid",		g_VertexArt_BlackYellowGrid_Source,		VERTEXART_TOPOLOGY_TRIANGLE,	288,	0,		0,		0,		0,		0,		0	},
 	{ L"negative_space2",		g_VertexArt_NegativeSpace_Source2,		VERTEXART_TOPOLOGY_TRIANGLE,	576,	0,		0,		0,		0,		0,		0	},
-	{ L"negative_space",		g_VertexArt_NegativeSpace_Source,		VERTEXART_TOPOLOGY_TRIANGLE,	846,	0,		0,		0,		0,		0,		0	},
+	{ L"negative_space3",		g_VertexArt_NegativeSpace_Source3,		VERTEXART_TOPOLOGY_TRIANGLE,	846,	0,		0,		0,		0,		0,		0	},
+	{ L"negative_space",		g_VertexArt_NegativeSpace_Source,		VERTEXART_TOPOLOGY_TRIANGLE,	450,	0,		0,		0,		0,		0,		0	},
 
 };
 
