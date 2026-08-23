@@ -3094,7 +3094,7 @@ float4 GetColor(uint logicalIndex, float vertexCount, float t)
 )";
 
 
-	static const char* g_VertexArt_FromPrompt_Source = R"(
+	static const char* g_VertexArt_Equilateral_Spidron_Source = R"(
 #define VA_PI 3.14159265358979323846f
 #define VA_PHI 1.61803398875f
 
@@ -3107,7 +3107,7 @@ float4 GetPosition(uint logicalIndex, float vertexCount, float t)
 {
     float aspect = FX_Width / max(FX_Height, 1.0f);
     
-    uint triIdx  = logicalIndex / 3u; // 0 = Red, 1..8 = Outer Spidron Layers
+    uint triIdx  = logicalIndex / 3u; // 0 = Center (White), 1..15 = Outer Spidron Layers
     uint vertIdx = logicalIndex % 3u;
     
     // 1-second animation cycle phase [0.0, 1.0)
@@ -3116,13 +3116,14 @@ float4 GetPosition(uint logicalIndex, float vertexCount, float t)
     
     // Base side lengths in NDC space
     float pxToNDC = 2.0f / max(FX_Height, 1.0f);
-    float sRed = 50.0f * pxToNDC; // Center anchor (50px fixed)
+    float sRed = 10.0f * pxToNDC; // Center anchor (10px fixed)
     float hRed = sRed * 0.8660254f;
     
-    // Red Triangle (k = 0, pointing UP, centered)
-    float2 rL = float2(-0.5f * sRed, 0.0f);
-    float2 rR = float2( 0.5f * sRed, 0.0f);
-    float2 rT = float2( 0.0f,        hRed);
+    // Center Triangle (k = 0, pointing UP, centered at origin)
+    float yOffset = hRed / 3.0f;
+    float2 rL = float2(-0.5f * sRed, -yOffset);
+    float2 rR = float2( 0.5f * sRed, -yOffset);
+    float2 rT = float2( 0.0f,        2.0f * yOffset);
     
     float2 p0 = float2(0.0f, 0.0f);
     float2 p1 = float2(0.0f, 0.0f);
@@ -3134,16 +3135,23 @@ float4 GetPosition(uint logicalIndex, float vertexCount, float t)
     }
     else
     {
-        // Fibonacci scale progression for 8 outer Spidron layers
-        float baseSizes[8] = {
-            50.0f   * pxToNDC * scale, // 1: Yellow
-            81.0f   * pxToNDC * scale, // 2: Green
-            131.0f  * pxToNDC * scale, // 3: Blue
-            212.0f  * pxToNDC * scale, // 4: Orange
-            343.0f  * pxToNDC * scale, // 5: Purple
-            555.0f  * pxToNDC * scale, // 6: Cyan
-            898.0f  * pxToNDC * scale, // 7: Pink
-            1457.0f * pxToNDC * scale  // 8: Lime
+        // Fibonacci scale progression for 15 outer Spidron layers
+        float baseSizes[15] = {
+            10.0f   * pxToNDC * scale,
+            16.0f   * pxToNDC * scale,
+            26.0f   * pxToNDC * scale,
+            42.0f   * pxToNDC * scale,
+            68.0f   * pxToNDC * scale,
+            110.0f  * pxToNDC * scale,
+            178.0f  * pxToNDC * scale,
+            288.0f  * pxToNDC * scale,
+            466.0f  * pxToNDC * scale,
+            754.0f  * pxToNDC * scale,
+            1220.0f * pxToNDC * scale,
+            1974.0f * pxToNDC * scale,
+            3194.0f * pxToNDC * scale,
+            5168.0f * pxToNDC * scale,
+            8362.0f * pxToNDC * scale
         };
         
         float2 currAnchor = rL;
@@ -3164,7 +3172,7 @@ float4 GetPosition(uint logicalIndex, float vertexCount, float t)
                 v0 = currAnchor + float2( 0.5f * side, h);  // Top-Right
                 v1 = currAnchor + float2(-0.5f * side, h);  // Top-Left
                 v2 = currAnchor;                            // Bottom Apex
-                currAnchor = v0;                             // Pass Top-Right corner to next
+                currAnchor = v0;                             // Pass Top-Right corner
             }
             else if (stepPattern == 1u)
             {
@@ -3172,7 +3180,7 @@ float4 GetPosition(uint logicalIndex, float vertexCount, float t)
                 v0 = currAnchor;                            // Top-Left
                 v1 = currAnchor + float2(side, 0.0f);       // Top-Right
                 v2 = currAnchor + float2(0.5f * side, -h);  // Bottom Apex
-                currAnchor = v2;                             // Pass Bottom Apex to next
+                currAnchor = v2;                             // Pass Bottom Apex
             }
             else
             {
@@ -3180,7 +3188,7 @@ float4 GetPosition(uint logicalIndex, float vertexCount, float t)
                 v0 = currAnchor;                            // Top-Right
                 v1 = currAnchor + float2(-side, 0.0f);      // Top-Left
                 v2 = currAnchor + float2(-0.5f * side, -h); // Bottom Apex
-                currAnchor = v1;                             // Pass Top-Left corner to next
+                currAnchor = v1;                             // Pass Top-Left corner
             }
             
             if (i == triIdx)
@@ -3207,16 +3215,29 @@ float4 GetColor(uint logicalIndex, float vertexCount, float t)
 {
     uint triIdx = logicalIndex / 3u;
     
-    if (triIdx == 0u)      return float4(1.0f, 0.0f, 0.0f, 1.0f);   // 0: Red (#FF0000)
-    else if (triIdx == 1u) return float4(1.0f, 0.878f, 0.0f, 1.0f); // 1: Yellow (#FFE000)
-    else if (triIdx == 2u) return float4(0.0f, 0.9f, 0.2f, 1.0f);    // 2: Green (#00E633)
-    else if (triIdx == 3u) return float4(0.0f, 0.4f, 1.0f, 1.0f);    // 3: Blue (#0066FF)
-    else if (triIdx == 4u) return float4(1.0f, 0.5f, 0.0f, 1.0f);    // 4: Orange (#FF8000)
-    else if (triIdx == 5u) return float4(0.65f, 0.0f, 0.9f, 1.0f);   // 5: Purple (#A600E6)
-    else if (triIdx == 6u) return float4(0.0f, 0.85f, 0.9f, 1.0f);   // 6: Cyan (#00D9E6)
-    else if (triIdx == 7u) return float4(1.0f, 0.1f, 0.5f, 1.0f);    // 7: Pink (#FF1A80)
+    // Center triangle rendered solid white
+    if (triIdx == 0u)
+    {
+        return float4(1.0f, 1.0f, 1.0f, 1.0f);
+    }
     
-    return float4(0.8f, 1.0f, 0.0f, 1.0f);                           // 8: Lime (#CCFF00)
+    // High-contrast palette for the outer Spidron layers
+    float4 palette[8] = {
+        float4(1.0f, 0.878f, 0.0f, 1.0f), // Yellow
+        float4(0.0f, 0.9f,   0.2f, 1.0f), // Green
+        float4(0.0f, 0.4f,   1.0f, 1.0f), // Blue
+        float4(1.0f, 0.5f,   0.0f, 1.0f), // Orange
+        float4(0.65f, 0.0f,  0.9f, 1.0f), // Purple
+        float4(0.0f, 0.85f,  0.9f, 1.0f), // Cyan
+        float4(1.0f, 0.1f,   0.5f, 1.0f), // Pink
+        float4(1.0f, 0.0f,   0.0f, 1.0f)  // Red
+    };
+    
+    // Shift palette indices in reverse (-1 direction per cycle)
+    uint cycleOffset = uint(floor(t));
+    uint paletteIdx = (triIdx - 1u + 80000u - cycleOffset) % 8u;
+    
+    return palette[paletteIdx];
 }
 )";
 
@@ -3249,8 +3270,8 @@ static const VertexArtShaderDef g_VertexArtShaders[] = {
 	{ L"negative_space2",		g_VertexArt_NegativeSpace_Source2,		VERTEXART_TOPOLOGY_TRIANGLE,	576,	0,		0,		0,		0,		0,		0	},
 	{ L"negative_space3",		g_VertexArt_NegativeSpace_Source3,		VERTEXART_TOPOLOGY_TRIANGLE,	846,	0,		0,		0,		0,		0,		0	},
 	{ L"negative_space",		g_VertexArt_NegativeSpace_Source,		VERTEXART_TOPOLOGY_TRIANGLE,	450,	0,		0,		0,		0,		0,		0	},
-	{ L"infinite_zoom",			g_VertexArt_InfiniteZoom_Source,		VERTEXART_TOPOLOGY_TRIANGLE,	144,		0,		0,		0,		0,		0,		0	},
-{ L"fromPrompt", g_VertexArt_FromPrompt_Source, VERTEXART_TOPOLOGY_TRIANGLE, 30, 0, 0, 0, 0, 0, 0 },
+	{ L"infinite_zoom",			g_VertexArt_InfiniteZoom_Source,		VERTEXART_TOPOLOGY_TRIANGLE,	144,	0,		0,		0,		0,		0,		0	},
+	{ L"Equilateral_Spidron",	g_VertexArt_Equilateral_Spidron_Source,	VERTEXART_TOPOLOGY_TRIANGLE,	48,		0,		0,		0,		0,		0,		0	},
 
 };
 
