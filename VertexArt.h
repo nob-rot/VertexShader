@@ -2348,7 +2348,7 @@ float4 GetColor(uint logicalIndex, float vertexCount, float t)
 }
 )";
 
-	static const char* g_VertexArt_InfiniteZoom_Source = R"(
+	static const char* g_VertexArt_InfiniteZoom_Source2 = R"(
 #define VA_PI 3.14159265358979323846f
 #define VA_K 1.323f
 
@@ -3036,6 +3036,189 @@ float4 GetColor(uint logicalIndex, float vertexCount, float t)
 )";
 
 
+	static const char* g_VertexArt_InfiniteZoom_Source = R"(
+#define VA_PI 3.14159265358979323846f
+
+float va_mod(float x, float y)
+{
+    return x - y * floor(x / y);
+}
+
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float aspect = FX_Width / max(FX_Height, 1.0f);
+    
+    uint triIdx  = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+    
+    // Zoom timing over a 2-step phase loop
+    float zoomSpeed = 0.5f;
+    float phase = va_mod(t * zoomSpeed, 2.0f);
+    
+    float growthFactor = 1.25f;        // Radial growth factor
+    float baseScale    = 0.015f;       // Scale at origin
+    float angleStep    = VA_PI / 3.0f; // 60-degree rotation step
+    
+    // Continuous step index along the spiral sequence
+    float k = (float)triIdx * 2.0f + phase;
+    
+    // Perfectly proportioned local equilateral triangle vertices
+    float2 localVerts[3];
+    localVerts[0] = float2(-0.5f, -0.288675f);
+    localVerts[1] = float2( 0.5f, -0.288675f);
+    localVerts[2] = float2( 0.0f,  0.577350f);
+    
+    float2 localP = localVerts[vertIdx];
+    
+    // Evaluate spiral radius and angle for this step
+    float radius = baseScale * pow(growthFactor, k);
+    float angle  = k * angleStep;
+    
+    // Rigid rotation of the triangle shape
+    float ca = cos(angle), sa = sin(angle);
+    float2 rotP = float2(localP.x * ca - localP.y * sa, localP.x * sa + localP.y * ca);
+    
+    // Position along spiral path: Center origin + Rigidly transformed blade
+    float2 spiralCenter = float2(cos(angle), sin(angle)) * radius * 1.5f;
+    float2 pos = spiralCenter + rotP * radius;
+    
+    pos.x /= aspect;
+    
+    return float4(pos, 0.0f, 1.0f);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    return float4(1.0f, 0.878f, 0.0f, 1.0f); // Solid yellow (#FFE000)
+}
+)";
+
+
+	static const char* g_VertexArt_FromPrompt_Source = R"(
+#define VA_PI 3.14159265358979323846f
+#define VA_PHI 1.61803398875f
+
+float va_mod(float x, float y)
+{
+    return x - y * floor(x / y);
+}
+
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float aspect = FX_Width / max(FX_Height, 1.0f);
+    
+    uint triIdx  = logicalIndex / 3u; // 0 = Red, 1..8 = Outer Spidron Layers
+    uint vertIdx = logicalIndex % 3u;
+    
+    // 1-second animation cycle phase [0.0, 1.0)
+    float subT = va_mod(t, 1.0f);
+    float scale = 1.0f + (VA_PHI - 1.0f) * subT; // Grows continuously by Phi (1.618)
+    
+    // Base side lengths in NDC space
+    float pxToNDC = 2.0f / max(FX_Height, 1.0f);
+    float sRed = 50.0f * pxToNDC; // Center anchor (50px fixed)
+    float hRed = sRed * 0.8660254f;
+    
+    // Red Triangle (k = 0, pointing UP, centered)
+    float2 rL = float2(-0.5f * sRed, 0.0f);
+    float2 rR = float2( 0.5f * sRed, 0.0f);
+    float2 rT = float2( 0.0f,        hRed);
+    
+    float2 p0 = float2(0.0f, 0.0f);
+    float2 p1 = float2(0.0f, 0.0f);
+    float2 p2 = float2(0.0f, 0.0f);
+    
+    if (triIdx == 0u)
+    {
+        p0 = rT; p1 = rR; p2 = rL;
+    }
+    else
+    {
+        // Fibonacci scale progression for 8 outer Spidron layers
+        float baseSizes[8] = {
+            50.0f   * pxToNDC * scale, // 1: Yellow
+            81.0f   * pxToNDC * scale, // 2: Green
+            131.0f  * pxToNDC * scale, // 3: Blue
+            212.0f  * pxToNDC * scale, // 4: Orange
+            343.0f  * pxToNDC * scale, // 5: Purple
+            555.0f  * pxToNDC * scale, // 6: Cyan
+            898.0f  * pxToNDC * scale, // 7: Pink
+            1457.0f * pxToNDC * scale  // 8: Lime
+        };
+        
+        float2 currAnchor = rL;
+        
+        for (uint i = 1u; i <= triIdx; ++i)
+        {
+            float side = baseSizes[i - 1u];
+            float h = side * 0.8660254f;
+            uint stepPattern = (i - 1u) % 3u;
+            
+            float2 v0 = float2(0.0f, 0.0f);
+            float2 v1 = float2(0.0f, 0.0f);
+            float2 v2 = float2(0.0f, 0.0f);
+            
+            if (stepPattern == 0u)
+            {
+                // Step 0: Anchored at Bottom Apex, Top edge centered
+                v0 = currAnchor + float2( 0.5f * side, h);  // Top-Right
+                v1 = currAnchor + float2(-0.5f * side, h);  // Top-Left
+                v2 = currAnchor;                            // Bottom Apex
+                currAnchor = v0;                             // Pass Top-Right corner to next
+            }
+            else if (stepPattern == 1u)
+            {
+                // Step 1: Anchored at Top-Left, Top edge extends RIGHT
+                v0 = currAnchor;                            // Top-Left
+                v1 = currAnchor + float2(side, 0.0f);       // Top-Right
+                v2 = currAnchor + float2(0.5f * side, -h);  // Bottom Apex
+                currAnchor = v2;                             // Pass Bottom Apex to next
+            }
+            else
+            {
+                // Step 2: Anchored at Top-Right, Top edge extends LEFT
+                v0 = currAnchor;                            // Top-Right
+                v1 = currAnchor + float2(-side, 0.0f);      // Top-Left
+                v2 = currAnchor + float2(-0.5f * side, -h); // Bottom Apex
+                currAnchor = v1;                             // Pass Top-Left corner to next
+            }
+            
+            if (i == triIdx)
+            {
+                p0 = v0; p1 = v1; p2 = v2;
+            }
+        }
+    }
+    
+    float2 localPos = (vertIdx == 0u) ? p0 : ((vertIdx == 1u) ? p1 : p2);
+    
+    // 120-degree clockwise rotation over 1 second
+    float rotAngle = -subT * (VA_PI * 2.0f / 3.0f);
+    
+    float ca = cos(rotAngle), sa = sin(rotAngle);
+    float2 rotPos = float2(localPos.x * ca - localPos.y * sa, localPos.x * sa + localPos.y * ca);
+    
+    rotPos.x /= aspect;
+    
+    return float4(rotPos, 0.0f, 1.0f);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    
+    if (triIdx == 0u)      return float4(1.0f, 0.0f, 0.0f, 1.0f);   // 0: Red (#FF0000)
+    else if (triIdx == 1u) return float4(1.0f, 0.878f, 0.0f, 1.0f); // 1: Yellow (#FFE000)
+    else if (triIdx == 2u) return float4(0.0f, 0.9f, 0.2f, 1.0f);    // 2: Green (#00E633)
+    else if (triIdx == 3u) return float4(0.0f, 0.4f, 1.0f, 1.0f);    // 3: Blue (#0066FF)
+    else if (triIdx == 4u) return float4(1.0f, 0.5f, 0.0f, 1.0f);    // 4: Orange (#FF8000)
+    else if (triIdx == 5u) return float4(0.65f, 0.0f, 0.9f, 1.0f);   // 5: Purple (#A600E6)
+    else if (triIdx == 6u) return float4(0.0f, 0.85f, 0.9f, 1.0f);   // 6: Cyan (#00D9E6)
+    else if (triIdx == 7u) return float4(1.0f, 0.1f, 0.5f, 1.0f);    // 7: Pink (#FF1A80)
+    
+    return float4(0.8f, 1.0f, 0.0f, 1.0f);                           // 8: Lime (#CCFF00)
+}
+)";
 
 static const VertexArtShaderDef g_VertexArtShaders[] = {
 	{ L"Spiral",				g_VertexArt_Spiral_Source,				VERTEXART_TOPOLOGY_POINTS,		1000,	0,		0,		0,		0,		0,		0	},
@@ -3059,17 +3242,19 @@ static const VertexArtShaderDef g_VertexArtShaders[] = {
 	{ L"dotto-chouhoukei",		g_VertexArt_DottoChouhoukei_Source,		VERTEXART_TOPOLOGY_POINTS,		100000,	255,	0,		0,		0,		0,		240	},
 	{ L"eyeballs",				g_VertexArt_Eyeballs_Source,			VERTEXART_TOPOLOGY_TRIANGLE,	28800,	64,		255,	0,		0,		0,		240	},
 	{ L"eyeballs2",				g_VertexArt_Eyeballs_Source2,			VERTEXART_TOPOLOGY_TRIANGLE,	14400,	255,	64,		8,		0,		0,		240	},
-	{ L"infinite_zoom",			g_VertexArt_InfiniteZoom_Source,		VERTEXART_TOPOLOGY_LINE,		99840,	0,		0,		0,		0,		0,		0	},
+	{ L"infinite_zoom2",		g_VertexArt_InfiniteZoom_Source2,		VERTEXART_TOPOLOGY_LINE,		99840,	0,		0,		0,		0,		0,		0	},
 	{ L"rotating_cubes",		g_VertexArt_RotatingCubes_Source,		VERTEXART_TOPOLOGY_TRIANGLE,	864,	0,		0,		0,		0,		0,		0	},
 	{ L"rolling_triangles",		g_VertexArt_RollingTriangles_Source,	VERTEXART_TOPOLOGY_TRIANGLE,	99840,	0,		0,		0,		0,		0,		0	},
 	{ L"black_yellow_grid",		g_VertexArt_BlackYellowGrid_Source,		VERTEXART_TOPOLOGY_TRIANGLE,	288,	0,		0,		0,		0,		0,		0	},
 	{ L"negative_space2",		g_VertexArt_NegativeSpace_Source2,		VERTEXART_TOPOLOGY_TRIANGLE,	576,	0,		0,		0,		0,		0,		0	},
 	{ L"negative_space3",		g_VertexArt_NegativeSpace_Source3,		VERTEXART_TOPOLOGY_TRIANGLE,	846,	0,		0,		0,		0,		0,		0	},
 	{ L"negative_space",		g_VertexArt_NegativeSpace_Source,		VERTEXART_TOPOLOGY_TRIANGLE,	450,	0,		0,		0,		0,		0,		0	},
+	{ L"infinite_zoom",			g_VertexArt_InfiniteZoom_Source,		VERTEXART_TOPOLOGY_TRIANGLE,	144,		0,		0,		0,		0,		0,		0	},
+{ L"fromPrompt", g_VertexArt_FromPrompt_Source, VERTEXART_TOPOLOGY_TRIANGLE, 30, 0, 0, 0, 0, 0, 0 },
 
 };
 
 
-static const UINT NUMBER_VERTEXART_SHADERS =sizeof(g_VertexArtShaders) / sizeof(g_VertexArtShaders[0]);
+static const UINT NUMBER_VERTEXART_SHADERS = sizeof(g_VertexArtShaders) / sizeof(g_VertexArtShaders[0]);
 
 #endif
