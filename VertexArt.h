@@ -1535,271 +1535,6 @@ float4 GetColor(uint logicalIndex, float vertexCount, float t)
 )";
 
 
-/* CRYB 4 KMACHINEWIP: faithful SM5 conversion of the supplied VertexShaderArt GLSL. */
-static const char* g_VertexArt_Cryb4Kmachinewip_Source = R"(
-#define VA_PI 3.14159265358979323846f
-#define VA_MY 0.5f
-#define VA_KP0 (-0.12f)
-#define VA_KP1 0.5f
-#define VA_KP2 0.72f
-#define VA_KP3 2.0f
-
-float3 va_hsv2rgb(float3 c)
-{
-	c = float3(c.x, clamp(c.yz, 0.0f, 1.0f));
-	float4 K = float4(1.0f, 2.0f / 3.0f, 1.0f / 3.0f, 1.0f + VA_KP3);
-	float3 p = abs(frac(c.xxx + K.xyz) * 6.0f - K.www);
-	return c.z * lerp(K.xxx, clamp(p - K.xxx, 0.0f, 1.0f), c.y);
-}
-
-float4x4 va_rotX(float angle)
-{
-	float s = sin(angle);
-	float c = cos(angle);
-	return float4x4(
-		1, 0,  0, 0,
-		0, c, -s, 0,
-		0, s,  c, 0,
-		0, 0,  0, 1
-	);
-}
-
-float4x4 va_rotZ(float angle)
-{
-	float s = sin(angle);
-	float c = cos(angle);
-	return float4x4(
-		c, -s, 0, 0,
-		s,  c, 0, 0,
-		0,  0, 1, 0,
-		0,  0, 0, 1
-	);
-}
-
-float4x4 va_trans(float3 t)
-{
-	return float4x4(
-		1, 0, 0, t.x,
-		0, 1, 0, t.y,
-		0, 0, 1, t.z,
-		0, 0, 0, 1
-	);
-}
-
-float4x4 va_scale(float3 s)
-{
-	return float4x4(
-		s.x, 0,   0,   0,
-		0,   s.y, 0,   0,
-		0,   0,   s.z, 0,
-		0,   0,   0,   1
-	);
-}
-
-float4x4 va_lookAt(float3 eye, float3 target, float3 up)
-{
-	float3 zAxis = eye - target;
-	float lenZ = length(zAxis);
-	zAxis = (lenZ > 1e-5f) ? (zAxis / lenZ) : float3(0.0f, 0.0f, 1.0f);
-
-	float3 xAxis = cross(up, zAxis);
-	float lenX = length(xAxis);
-	xAxis = (lenX > 1e-5f) ? (xAxis / lenX) : float3(1.0f, 0.0f, 0.0f);
-
-	float3 yAxis = cross(zAxis, xAxis);
-
-	return float4x4(
-		xAxis.x, yAxis.x, zAxis.x, eye.x,
-		xAxis.y, yAxis.y, zAxis.y, eye.y,
-		xAxis.z, yAxis.z, zAxis.z, eye.z,
-		0.0f,	0.0f,	0.0f,	1.0f
-	);
-}
-
-float4x4 va_cameraLookAt(float3 eye, float3 target, float3 up)
-{
-	float3 zAxis = eye - target;
-	float lenZ = length(zAxis);
-	zAxis = (lenZ > 1e-5f) ? (zAxis / lenZ) : float3(0.0f, 0.0f, 1.0f);
-
-	float3 xAxis = cross(up, zAxis);
-	float lenX = length(xAxis);
-	xAxis = (lenX > 1e-5f) ? (xAxis / lenX) : float3(1.0f, 0.0f, 0.0f);
-
-	float3 yAxis = cross(zAxis, xAxis);
-
-	return float4x4(
-		xAxis.x,		  xAxis.y,		  xAxis.z,		  -dot(xAxis, eye),
-		yAxis.x,		  yAxis.y,		  yAxis.z,		  -dot(yAxis, eye),
-		zAxis.x,		  zAxis.y,		  zAxis.z,		  -dot(zAxis, eye),
-		0.0f,			 0.0f,			 0.0f,			 1.0f
-	);
-}
-
-float4x4 va_persp(float fov, float aspect, float zNear, float zFar)
-{
-	float f = 1.0f / tan(fov * 0.5f);
-	float rangeInv = 1.0f / (zNear - zFar);
-
-	return float4x4(
-		f / aspect, 0, 0,						   0,
-		0,		  f, 0,						   0,
-		0,		  0, (zNear + zFar) * rangeInv,   2.0f * zNear * zFar * rangeInv,
-		0,		  0, -1,						  0
-	);
-}
-
-float3 va_fibonacciSphere(float samples, float i)
-{
-	float rnd = 1.0f;
-	float offset = 2.0f / max(samples, 1.0f);
-	float increment = VA_PI * (3.0f - sqrt(5.0f));
-
-	float y = ((i * offset) - 1.0f) + (offset * 0.5f);
-	float r = sqrt(max(0.0f, 1.0f - y * y));
-	float phi = fmod(i + rnd, max(samples, 1.0f)) * increment;
-
-	return float3(cos(phi) * r, y, sin(phi) * r);
-}
-
-void va_getCubePoint(uint id, out float3 position, out float3 normal)
-{
-	uint quadId = (id % 36u) / 6u;
-	uint sideId = quadId % 3u;
-	float flip = (quadId >= 3u) ? -1.0f : 1.0f;
-
-	uint facePointId = id % 6u;
-	uint pid = (facePointId - (facePointId / 3u)) % 6u;
-
-	float a = (float)pid * (VA_PI * 0.5f) + (VA_PI * 0.25f);
-	float3 p = float3(cos(a), 0.707106781f, sin(a)) * flip;
-	float3 n = float3(0.0f, 1.0f, 0.0f) * flip;
-
-	float lr = (float)(sideId % 2u);
-	float ud = (sideId >= 2u) ? 1.0f : 0.0f;
-
-	float4x4 mX = va_rotX(lr * VA_PI * 0.5f);
-	float4x4 mZ = va_rotZ(ud * VA_PI * 0.5f);
-
-	position = mul(mX, mul(mZ, float4(p, 1.0f))).xyz;
-	normal = mul(mX, mul(mZ, float4(n, 0.0f))).xyz;
-}
-
-float va_getAudioS(float su, float t)
-{
-	float s1 = sound.SampleLevel(soundSampler, float2(lerp(0.2f, 0.0f, su), 0.00f), 0.0f).a;
-	float s2 = sound.SampleLevel(soundSampler, float2(lerp(0.2f, 0.0f, su), 0.05f), 0.0f).a;
-	float s3 = sound.SampleLevel(soundSampler, float2(lerp(1.2f, 0.0f, su), 0.10f), 0.0f).a;
-	float s4 = sound.SampleLevel(soundSampler, float2(lerp(0.2f, 1.0f, su), 0.15f), 0.0f).a;
-
-	float sum = s1 + s2 + s3 + s4;
-	if (sum <= 0.001f)
-	{
-		// Procedural audio waveform fallback when live sound is inactive
-		sum = 1.0f + 0.4f * sin(t * 1.5f + su * 6.28318f);
-	}
-
-	return lerp(0.0f, 0.25f, sum);
-}
-
-float4 GetPosition(uint logicalIndex, float vertexCount, float t)
-{
-	uint pointId = logicalIndex;
-	float totalVerts = 100000.0f * VA_KP2;
-
-	float3 pos, normal;
-	va_getCubePoint(pointId, pos, normal);
-
-	float cubeId = floor((float)pointId / 36.0f);
-	float maxCubes = floor(totalVerts / 36.0f / VA_MY);
-
-	float numCubes = maxCubes * lerp(0.1f, 1.0f, sin(t * 0.05f + VA_KP1) * 0.5f + 0.5f);
-	float3 loc = va_fibonacciSphere(max(numCubes, 1.0f), cubeId);
-
-	float cv = cubeId / max(numCubes, 1.0f);
-	float s = va_getAudioS(cv, t);
-
-	if (s < 0.2f)
-	{
-		return float4(0.0f, 0.0f, -2.0f, 1.0f);
-	}
-
-	float tm = t * 0.1f;
-	float r = 50.0f;
-	float3 eye = float3(cos(tm) * r, r, sin(tm) * r);
-	float3 target = float3(0.0f, 0.0f, 0.0f);
-	float3 up = float3(0.0f, 1.0f, 0.0f);
-
-	float aspect = FX_Width / max(FX_Height, 1.0f);
-	float fovRad = 100.0f * (VA_PI / 180.0f);
-
-	float sc = lerp(1.8f, 20.0f, pow(clamp(1.0f - numCubes / maxCubes, 0.0f, 1.0f), 10.0f));
-	float zScale = lerp(0.5f, s * 3.61f, pow(max(s, 1e-4f), 0.0030f));
-
-	float4x4 P = va_persp(fovRad, aspect, 1.0f, 200.0f);
-	float4x4 C = va_cameraLookAt(eye, target, up);
-	float4x4 L = va_lookAt(loc * 45.0f, target, up);
-	float4x4 S = va_scale(float3(sc, sc, zScale));
-	float4x4 T = va_trans(float3(0.0f, 1.0f, 1.0f));
-	float4x4 R = va_rotZ(s * VA_PI * 2.0f);
-
-	float4x4 M = mul(P, mul(C, mul(L, mul(S, mul(T, R)))));
-	float4 clipPos = mul(M, float4(pos, 1.0f));
-
-	// Convert WebGL clip space Z [-w, +w] to DirectX 11 clip space Z [0, +w]
-	clipPos.z = 0.5f * (clipPos.z + clipPos.w);
-
-	return clipPos;
-}
-
-float4 GetColor(uint logicalIndex, float vertexCount, float t)
-{
-	uint pointId = logicalIndex;
-	float totalVerts = 100000.0f * VA_KP2;
-
-	float3 pos, normal;
-	va_getCubePoint(pointId, pos, normal);
-
-	float cubeId = floor((float)pointId / 36.0f);
-	float maxCubes = floor(totalVerts / 36.0f / VA_MY);
-	float numCubes = maxCubes * lerp(0.1f, 1.0f, sin(t * 0.05f + VA_KP1) * 0.5f + 0.5f);
-	float3 loc = va_fibonacciSphere(max(numCubes, 1.0f), cubeId);
-
-	float cv = cubeId / max(numCubes, 1.0f);
-	float s = va_getAudioS(cv, t);
-
-	float tm = t * 0.1f;
-	float r = 50.0f;
-	float3 eye = float3(cos(tm) * r, r, sin(tm) * r);
-	float3 target = float3(0.0f, 0.0f, 0.0f);
-	float3 up = float3(0.0f, 1.0f, 0.0f);
-
-	float4x4 C = va_cameraLookAt(eye, target, up);
-	float4x4 L = va_lookAt(loc * 45.0f, target, up);
-	float sc = lerp(1.8f, 20.0f, pow(clamp(1.0f - numCubes / maxCubes, 0.0f, 1.0f), 10.0f));
-	float zScale = lerp(0.5f, s * 3.61f, pow(max(s, 1e-4f), 0.0030f));
-	float4x4 S = va_scale(float3(sc, sc, zScale));
-	float4x4 T = va_trans(float3(0.0f, 1.0f, 1.0f));
-	float4x4 R = va_rotZ(s * VA_PI * 2.0f);
-
-	float4x4 M_norm = mul(C, mul(L, mul(S, mul(T, R))));
-	float3 nWorld = normalize(mul(M_norm, float4(normal, 0.0f)).xyz);
-
-	float3 lightDir = normalize(float3(0.3f, 0.4f, -1.0f));
-	float lt = dot(nWorld, lightDir) * 0.5f + 0.5f;
-
-	float hue = 0.4f + s * VA_KP0;
-	float sat = 0.2f + s;
-	float val = 1.0f;
-	float3 color = va_hsv2rgb(float3(hue, sat, val));
-
-	float4 col = float4(color * lt, s);
-	col.rgb *= col.a;
-
-	return col;
-}
-)";
-
 /* g_VertexArt_EQBlocks_Source: Block Graphic EQ with Mid-Damping & Dynamic Peak Auto-Scaling */
 static const char* g_VertexArt_EQBlocks_Source = R"(
 #define VA_PI 3.14159265358979323846f
@@ -3241,6 +2976,3254 @@ float4 GetColor(uint logicalIndex, float vertexCount, float t)
 }
 )";
 
+			static const char* g_VertexArt_Dumb_Snowflake_Source = R"(
+#define VA_PI 3.14159265358979323846f
+
+float va_mod(float x, float y)
+{
+    return x - y * floor(x / y);
+}
+
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float aspect = FX_Width / max(FX_Height, 1.0f);
+    
+    uint triIdx  = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+    
+    // 6-fold radial symmetry (6 sectors, 10 triangles per arm sector)
+    uint sector = triIdx % 6u;
+    uint element = triIdx / 6u;
+    
+    // Slow rotation & breathing pulse animation
+    float rotAngle = t * 0.15f;
+    float sectorAngle = float(sector) * (VA_PI / 3.0f) + rotAngle;
+    float pulse = 1.0f + 0.04f * sin(t * 2.5f + float(element) * 0.4f);
+
+    float2 p0 = float2(0.0f, 0.0f);
+    float2 p1 = float2(0.0f, 0.0f);
+    float2 p2 = float2(0.0f, 0.0f);
+
+    // Geometry layout along each arm axis (X = distance out, Y = width)
+    if (element == 0u)
+    {
+        // Hexagonal Center Core Wedge
+        float a1 = -VA_PI / 6.0f;
+        float a2 =  VA_PI / 6.0f;
+        float r = 0.07f * pulse;
+        p0 = float2(0.0f, 0.0f);
+        p1 = float2(cos(a1), sin(a1)) * r;
+        p2 = float2(cos(a2), sin(a2)) * r;
+    }
+    else if (element == 1u)
+    {
+        // Main Spine Arm (Lower Quad Tri 1)
+        p0 = float2(0.07f, -0.010f) * pulse;
+        p1 = float2(0.42f, -0.006f) * pulse;
+        p2 = float2(0.07f,  0.010f) * pulse;
+    }
+    else if (element == 2u)
+    {
+        // Main Spine Arm (Upper Quad Tri 2)
+        p0 = float2(0.07f,  0.010f) * pulse;
+        p1 = float2(0.42f, -0.006f) * pulse;
+        p2 = float2(0.42f,  0.006f) * pulse;
+    }
+    else if (element == 3u)
+    {
+        // Inner Side Branch (Left)
+        p0 = float2(0.16f,  0.005f) * pulse;
+        p1 = float2(0.28f,  0.110f) * pulse;
+        p2 = float2(0.22f,  0.005f) * pulse;
+    }
+    else if (element == 4u)
+    {
+        // Inner Side Branch (Right)
+        p0 = float2(0.16f, -0.005f) * pulse;
+        p1 = float2(0.22f, -0.005f) * pulse;
+        p2 = float2(0.28f, -0.110f) * pulse;
+    }
+    else if (element == 5u)
+    {
+        // Outer Side Branch (Left)
+        p0 = float2(0.28f,  0.005f) * pulse;
+        p1 = float2(0.40f,  0.130f) * pulse;
+        p2 = float2(0.33f,  0.005f) * pulse;
+    }
+    else if (element == 6u)
+    {
+        // Outer Side Branch (Right)
+        p0 = float2(0.28f, -0.005f) * pulse;
+        p1 = float2(0.33f, -0.005f) * pulse;
+        p2 = float2(0.40f, -0.130f) * pulse;
+    }
+    else if (element == 7u)
+    {
+        // Outer Crystal Tip Diamond
+        p0 = float2(0.42f,  0.008f) * pulse;
+        p1 = float2(0.52f,  0.000f) * pulse;
+        p2 = float2(0.42f, -0.008f) * pulse;
+    }
+    else if (element == 8u)
+    {
+        // Secondary Feathering Tip (Left)
+        p0 = float2(0.28f,  0.110f) * pulse;
+        p1 = float2(0.33f,  0.160f) * pulse;
+        p2 = float2(0.26f,  0.120f) * pulse;
+    }
+    else
+    {
+        // Secondary Feathering Tip (Right)
+        p0 = float2(0.28f, -0.110f) * pulse;
+        p1 = float2(0.26f, -0.120f) * pulse;
+        p2 = float2(0.33f, -0.160f) * pulse;
+    }
+
+    // Select vertex coordinate
+    float2 localPos = (vertIdx == 0u) ? p0 : ((vertIdx == 1u) ? p1 : p2);
+
+    // Rotate into arm sector position
+    float ca = cos(sectorAngle), sa = sin(sectorAngle);
+    float2 rotPos = float2(localPos.x * ca - localPos.y * sa, localPos.x * sa + localPos.y * ca);
+
+    rotPos.x /= aspect;
+    return float4(rotPos, 0.0f, 1.0f);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx  = logicalIndex / 3u;
+    uint element = triIdx / 6u;
+
+    // Crystalline ice palette
+    float4 cWhite  = float4(1.00f, 1.00f, 1.00f, 1.0f);
+    float4 cCyan   = float4(0.35f, 0.85f, 1.00f, 1.0f);
+    float4 cBlue   = float4(0.15f, 0.45f, 0.95f, 1.0f);
+    float4 cViolet = float4(0.65f, 0.50f, 1.00f, 1.0f);
+
+    float cycle = va_mod(t * 0.4f + float(element) * 0.12f, 1.0f);
+
+    if (element == 0u)
+    {
+        return cWhite; // Solid white core
+    }
+    else if (element <= 2u)
+    {
+        return lerp(cWhite, cCyan, cycle);
+    }
+    else if (element <= 6u)
+    {
+        return lerp(cCyan, cBlue, cycle);
+    }
+    else
+    {
+        return lerp(cBlue, cViolet, cycle);
+    }
+}
+)";
+
+    // ============================================================================
+// POC vertex shader collection
+// ============================================================================
+
+    static const char* g_VertexArt_POC_WaveField_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount - 1.0f, 1.0f);
+    float x = u * 2.0f - 1.0f;
+
+    float rows = max(floor(sqrt(vertexCount)), 2.0f);
+    float col = fmod((float)logicalIndex, rows);
+    float row = floor((float)logicalIndex / rows);
+    float y = (col / (rows - 1.0f)) * 2.0f - 1.0f;
+
+    float amp = (FX_params_on > 0.5f) ? lerp(0.02f, 0.35f, FX_param4) : 0.15f;
+    float freq = (FX_params_on > 0.5f) ? lerp(1.0f, 12.0f, FX_param5) : 4.0f;
+
+    float z = sin(x * freq + t * 2.0f) *
+              cos(y * freq * 0.8f + t * 1.3f) * amp;
+
+    return float4(x, y, z, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    return float4(hsv2rgb(float3(frac(u + t * 0.08f), 0.85f, 1)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_Ripple_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    float a = u * 6.2831853f * 12.0f;
+
+    float rings = max(floor(vertexCount / 12.0f), 2.0f);
+    float r = frac((float)logicalIndex / rings);
+
+    float wave = sin(r * 35.0f - t * 4.0f);
+    float radius = r * 0.9f + wave * 0.035f;
+
+    float aspect = FX_Height / max(FX_Width, 1.0f);
+
+    return float4(
+        cos(a) * radius,
+        sin(a) * radius * aspect,
+        wave * 0.15f,
+        1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    float hue = frac(u * 3.0f + t * 0.12f);
+    return float4(hsv2rgb(float3(hue, 1, 1)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_Lissajous_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount - 1.0f, 1.0f);
+    float a = u * 6.2831853f;
+
+    float fx = (FX_params_on > 0.5f) ? lerp(1.0f, 9.0f, FX_param4) : 3.0f;
+    float fy = (FX_params_on > 0.5f) ? lerp(1.0f, 11.0f, FX_param5) : 2.0f;
+
+    float x = sin(a * fx + t);
+    float y = sin(a * fy + t * 1.37f);
+
+    return float4(x * 0.85f, y * 0.85f, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    return float4(hsv2rgb(float3(frac(u + t * 0.1f), 1, 1)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_Starburst_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    float a = u * 6.2831853f;
+
+    float spikes = (FX_params_on > 0.5f) ? lerp(3.0f, 32.0f, FX_param4) : 12.0f;
+    float pulse = (FX_params_on > 0.5f) ? lerp(0.2f, 0.8f, FX_param5) : 0.5f;
+
+    float radius = 0.25f +
+        (0.5f + 0.5f * sin(a * spikes)) * pulse +
+        sin(t * 3.0f) * 0.08f;
+
+    float aspect = FX_Height / max(FX_Width, 1.0f);
+
+    return float4(
+        cos(a) * radius,
+        sin(a) * radius * aspect,
+        0,
+        1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    return float4(hsv2rgb(float3(frac(u * 2.0f + t * 0.15f), 1, 1)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_Orbitals_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    float a = u * 6.2831853f;
+
+    float r1 = 0.35f + 0.2f * sin(a * 7.0f + t * 2.0f);
+    float r2 = 0.65f + 0.15f * cos(a * 11.0f - t * 1.5f);
+
+    float x = cos(a + t * 0.7f) * r1;
+    float y = sin(a + t * 0.7f) * r2;
+
+    float z = sin(a * 5.0f + t) * 0.25f;
+
+    return float4(x, y, z, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    return float4(hsv2rgb(float3(frac(u * 4.0f - t * 0.08f), 0.9f, 1)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_SpiralGalaxy_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    float arms = (FX_params_on > 0.5f) ? lerp(1.0f, 8.0f, FX_param4) : 3.0f;
+
+    float r = pow(u, 0.65f) * 0.95f;
+    float a = u * 6.2831853f * arms + r * 9.0f + t * 0.4f;
+
+    float wobble = sin(u * 80.0f + t * 3.0f) * 0.025f;
+    r += wobble;
+
+    float aspect = FX_Height / max(FX_Width, 1.0f);
+
+    return float4(
+        cos(a) * r,
+        sin(a) * r * aspect,
+        sin(a * 2.0f + t) * 0.05f,
+        1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    float v = 1.0f - u * 0.7f;
+    return float4(hsv2rgb(float3(frac(0.55f + u * 0.5f + t * 0.04f), 0.75f, v)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_Helix_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount - 1.0f, 1.0f);
+    float a = u * 6.2831853f * 8.0f + t;
+
+    float radius = 0.45f + 0.15f * sin(u * 40.0f + t * 2.0f);
+    float y = u * 2.0f - 1.0f;
+
+    float aspect = FX_Height / max(FX_Width, 1.0f);
+
+    return float4(
+        cos(a) * radius,
+        y * 0.9f * aspect,
+        sin(a) * radius,
+        1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    return float4(hsv2rgb(float3(frac(u * 2.0f + t * 0.1f), 0.9f, 1)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_Vortex_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+
+    float r = sqrt(u) * 0.95f;
+    float a = u * 6.2831853f * 16.0f + r * 12.0f - t * 2.0f;
+
+    float twist = sin(r * 20.0f - t * 4.0f) * 0.12f;
+
+    float aspect = FX_Height / max(FX_Width, 1.0f);
+
+    return float4(
+        cos(a) * (r + twist),
+        sin(a) * (r + twist) * aspect,
+        0,
+        1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    return float4(hsv2rgb(float3(frac(u * 5.0f - t * 0.1f), 1, 1)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_Flower_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    float a = u * 6.2831853f;
+
+    float petals = (FX_params_on > 0.5f) ? lerp(2.0f, 20.0f, FX_param4) : 7.0f;
+    float radius = 0.25f + 0.6f * abs(sin(a * petals * 0.5f + t));
+
+    float aspect = FX_Height / max(FX_Width, 1.0f);
+
+    return float4(
+        cos(a) * radius,
+        sin(a) * radius * aspect,
+        sin(a * petals + t * 2.0f) * 0.08f,
+        1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    return float4(hsv2rgb(float3(frac(u + t * 0.12f), 0.8f, 1)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_SineTunnel_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount - 1.0f, 1.0f);
+
+    float depth = u * 2.0f - 1.0f;
+    float angle = u * 6.2831853f * 18.0f;
+
+    float radius = 0.15f + abs(depth) * 0.75f;
+    float wobble = sin(depth * 12.0f - t * 3.0f) * 0.15f;
+
+    float x = cos(angle + wobble) * radius;
+    float y = sin(angle + wobble) * radius;
+
+    return float4(x, y, depth * 0.4f, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    return float4(hsv2rgb(float3(frac(u * 3.0f + t * 0.06f), 1, 1)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_SphereCloud_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    float phi = acos(1.0f - 2.0f * u);
+    float theta = 3.14159265f * (3.0f - sqrt(5.0f)) * logicalIndex;
+
+    float radius = 0.65f + 0.08f * sin(t * 3.0f + logicalIndex * 0.17f);
+
+    float x = sin(phi) * cos(theta) * radius;
+    float y = cos(phi) * radius;
+    float z = sin(phi) * sin(theta) * radius;
+
+    float cs = cos(t * 0.3f);
+    float sn = sin(t * 0.3f);
+
+    float rx = cs * x - sn * z;
+    float rz = sn * x + cs * z;
+
+    return float4(rx, y, rz, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    return float4(hsv2rgb(float3(frac(u * 2.0f + t * 0.05f), 0.75f, 1)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_Torus_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float side = max(floor(sqrt(vertexCount)), 2.0f);
+    float col = fmod((float)logicalIndex, side);
+    float row = floor((float)logicalIndex / side);
+
+    float u = col / (side - 1.0f);
+    float v = row / (side - 1.0f);
+
+    float a = u * 6.2831853f;
+    float b = v * 6.2831853f;
+
+    float major = 0.55f;
+    float minor = 0.22f + 0.04f * sin(t * 2.0f + a * 5.0f);
+
+    float r = major + cos(b) * minor;
+
+    float x = r * cos(a);
+    float y = r * sin(a);
+    float z = sin(b) * minor;
+
+    float cs = cos(t * 0.35f);
+    float sn = sin(t * 0.35f);
+
+    float rx = cs * x - sn * z;
+    float rz = sn * x + cs * z;
+
+    return float4(rx, y, rz, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    return float4(hsv2rgb(float3(frac(u + t * 0.08f), 0.9f, 1)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_ConcentricCircles_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float rings = 20.0f;
+    float perRing = max(floor(vertexCount / rings), 3.0f);
+
+    float ring = floor((float)logicalIndex / perRing);
+    float point = fmod((float)logicalIndex, perRing);
+
+    float a = point / perRing * 6.2831853f + ring * 0.15f;
+    float r = (ring + 1.0f) / rings * 0.9f;
+
+    r += sin(t * 2.0f + ring * 0.8f) * 0.025f;
+
+    float aspect = FX_Height / max(FX_Width, 1.0f);
+
+    return float4(cos(a) * r, sin(a) * r * aspect, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float ring = floor((float)logicalIndex / max(floor(vertexCount / 20.0f), 1.0f));
+    return float4(hsv2rgb(float3(frac(ring / 20.0f + t * 0.1f), 1, 1)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_Cloth_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float side = max(floor(sqrt(vertexCount)), 2.0f);
+
+    float col = fmod((float)logicalIndex, side);
+    float row = floor((float)logicalIndex / side);
+
+    float x = col / (side - 1.0f) * 2.0f - 1.0f;
+    float y = row / (side - 1.0f) * 2.0f - 1.0f;
+
+    float wave1 = sin(x * 8.0f + t * 2.0f);
+    float wave2 = cos(y * 7.0f - t * 1.7f);
+    float wave3 = sin((x + y) * 10.0f + t);
+
+    float z = (wave1 + wave2 + wave3) * 0.08f;
+
+    return float4(x, y, z, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    return float4(hsv2rgb(float3(frac(u * 1.5f + t * 0.08f), 0.75f, 1)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_Radar_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    float a = u * 6.2831853f;
+
+    float sweep = frac(t * 0.12f) * 6.2831853f;
+
+    float r = 0.85f;
+    float d = abs(atan2(sin(a - sweep), cos(a - sweep)));
+
+    r += max(0.0f, 0.25f - d) * 2.0f;
+
+    float aspect = FX_Height / max(FX_Width, 1.0f);
+
+    return float4(cos(a) * r, sin(a) * r * aspect, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    float a = u * 6.2831853f;
+    float sweep = frac(t * 0.12f) * 6.2831853f;
+    float d = abs(atan2(sin(a - sweep), cos(a - sweep)));
+
+    float brightness = saturate(1.0f - d * 3.0f);
+    return float4(0.1f, 0.8f + brightness * 0.2f, 0.2f, 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_Kaleidoscope_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+
+    float segments = (FX_params_on > 0.5f)
+        ? lerp(3.0f, 16.0f, FX_param4)
+        : 6.0f;
+
+    float a = u * 6.2831853f;
+
+    float sector = 6.2831853f / segments;
+    float localA = fmod(a, sector);
+
+    localA = abs(localA - sector * 0.5f);
+
+    float r = 0.15f + u * 0.75f;
+    r += sin(r * 30.0f - t * 3.0f) * 0.06f;
+
+    float finalA = localA + floor(a / sector) * sector + t * 0.15f;
+
+    return float4(cos(finalA) * r, sin(finalA) * r, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    return float4(hsv2rgb(float3(frac(u * 6.0f + t * 0.1f), 1, 1)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_DNA_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount - 1.0f, 1.0f);
+
+    float y = u * 2.0f - 1.0f;
+    float a = u * 6.2831853f * 5.0f + t;
+
+    float x = sin(a) * 0.45f;
+    float z = cos(a) * 0.25f;
+
+    return float4(x, y * 0.9f, z, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    float strand = fmod((float)logicalIndex, 2.0f);
+
+    return float4(
+        hsv2rgb(float3(frac(0.55f + strand * 0.45f + t * 0.05f), 0.85f, 1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_RainbowWave_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+
+    float x = u * 2.0f - 1.0f;
+    float y = sin(x * 12.0f + t * 3.0f) * 0.35f;
+    float z = cos(x * 7.0f - t * 2.0f) * 0.12f;
+
+    return float4(x, y, z, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    float brightness = 0.7f + 0.3f * sin(u * 30.0f - t * 4.0f);
+
+    return float4(
+        hsv2rgb(float3(frac(u + t * 0.1f), 1, brightness)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_AudioPulse_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    float a = u * 6.2831853f;
+
+    float audio = saturate(FX_AudioLevel);
+
+    float pulse = 0.25f + audio * 0.65f;
+    pulse += sin(t * 5.0f + a * 8.0f) * 0.04f;
+
+    float aspect = FX_Height / max(FX_Width, 1.0f);
+
+    return float4(
+        cos(a) * pulse,
+        sin(a) * pulse * aspect,
+        audio * 0.25f,
+        1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    float audio = saturate(FX_AudioLevel);
+
+    return float4(
+        hsv2rgb(float3(frac(u + audio * 0.3f + t * 0.05f), 1, 1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_Starfield_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float id = (float)logicalIndex;
+
+    float x = frac(sin(id * 12.9898f) * 43758.5453f) * 2.0f - 1.0f;
+    float y = frac(sin(id * 78.233f) * 24634.6345f) * 2.0f - 1.0f;
+
+    float depth = frac(sin(id * 39.425f) * 951.135f);
+
+    float z = frac(depth + t * 0.08f);
+    float scale = 0.15f + z * 0.85f;
+
+    x *= scale;
+    y *= scale;
+
+    return float4(x, y, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float id = (float)logicalIndex;
+    float twinkle = 0.65f + 0.35f * sin(t * 6.0f + id);
+
+    return float4(twinkle, twinkle, twinkle, 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_PlasmaRing_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    float a = u * 6.2831853f;
+
+    float r =
+        0.55f +
+        sin(a * 9.0f + t * 2.0f) * 0.08f +
+        cos(a * 17.0f - t * 3.0f) * 0.05f;
+
+    float aspect = FX_Height / max(FX_Width, 1.0f);
+
+    return float4(
+        cos(a) * r,
+        sin(a) * r * aspect,
+        sin(a * 13.0f + t) * 0.08f,
+        1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+
+    float hue =
+        0.55f +
+        sin(u * 30.0f + t * 0.8f) * 0.15f;
+
+    return float4(hsv2rgb(float3(frac(hue), 1, 1)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_DoubleSpiral_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+
+    float branch = fmod((float)logicalIndex, 2.0f);
+    float a = u * 6.2831853f * 14.0f;
+
+    if (branch > 0.5f)
+        a += 3.14159265f;
+
+    float r = 0.05f + u * 0.9f;
+
+    return float4(
+        cos(a + t * 0.5f) * r,
+        sin(a + t * 0.5f) * r,
+        branch * 0.05f,
+        1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float branch = fmod((float)logicalIndex, 2.0f);
+    float hue = branch > 0.5f ? 0.58f : 0.05f;
+
+    return float4(
+        hsv2rgb(float3(frac(hue + t * 0.04f), 0.9f, 1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_PulseSphere_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+
+    float phi = acos(1.0f - 2.0f * u);
+    float theta = 6.2831853f * frac((float)logicalIndex * 0.6180339887f);
+
+    float pulse = 0.65f +
+        0.12f * sin(t * 4.0f + theta * 3.0f);
+
+    float x = sin(phi) * cos(theta) * pulse;
+    float y = cos(phi) * pulse;
+    float z = sin(phi) * sin(theta) * pulse;
+
+    return float4(x, y, z, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    float v = 0.5f + 0.5f * sin(t * 3.0f + u * 20.0f);
+
+    return float4(hsv2rgb(float3(frac(u + t * 0.08f), 0.8f, v)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TwistedGrid_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float side = max(floor(sqrt(vertexCount)), 2.0f);
+
+    float col = fmod((float)logicalIndex, side);
+    float row = floor((float)logicalIndex / side);
+
+    float x = col / (side - 1.0f) * 2.0f - 1.0f;
+    float y = row / (side - 1.0f) * 2.0f - 1.0f;
+
+    float twist = (x * x + y * y) * 3.0f + t;
+
+    float cs = cos(twist);
+    float sn = sin(twist);
+
+    float rx = cs * x - sn * y;
+    float ry = sn * x + cs * y;
+
+    return float4(rx, ry, sin(twist * 2.0f) * 0.08f, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    return float4(hsv2rgb(float3(frac(u * 2.0f + t * 0.1f), 0.8f, 1)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_Firework_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+
+    float a = u * 6.2831853f * 20.0f;
+
+    float seed = sin((float)logicalIndex * 17.123f) * 43758.5453f;
+    float randomR = frac(seed);
+
+    float radius = randomR * 0.9f;
+
+    float burst = 0.5f + 0.5f * sin(t * 2.5f);
+    radius *= burst;
+
+    float aspect = FX_Height / max(FX_Width, 1.0f);
+
+    return float4(
+        cos(a) * radius,
+        sin(a) * radius * aspect,
+        randomR * 0.2f,
+        1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+
+    return float4(
+        hsv2rgb(float3(frac(u * 7.0f + t * 0.2f), 0.75f, 1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_Sonar_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+
+    float a = u * 6.2831853f;
+    float pulse = frac(t * 0.18f);
+
+    float distanceToWave = abs(u - pulse);
+
+    float radius = 0.2f + u * 0.65f;
+    radius += max(0.0f, 0.18f - distanceToWave) * 2.0f;
+
+    float aspect = FX_Height / max(FX_Width, 1.0f);
+
+    return float4(
+        cos(a) * radius,
+        sin(a) * radius * aspect,
+        0,
+        1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u = (float)logicalIndex / max(vertexCount, 1.0f);
+    float pulse = frac(t * 0.18f);
+    float d = abs(u - pulse);
+
+    float intensity = saturate(1.0f - d * 8.0f);
+
+    return float4(0.05f, 0.5f + intensity * 0.5f, 1.0f, 1);
+}
+)";
+
+    // ============================================================================
+    // POC triangle topology shaders
+    // ============================================================================
+
+    static const char* g_VertexArt_POC_TrianglePulse_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint tri = logicalIndex / 3;
+    uint v = logicalIndex % 3;
+
+    float phase = (float)tri * 0.31f;
+
+    float pulse = 0.45f + 0.35f * (0.5f + 0.5f * sin(t * 2.5f + phase));
+
+    float a0 = -1.5707963f;
+    float a1 = a0 + 2.0943951f;
+    float a2 = a0 + 4.1887902f;
+
+    float angle = (v == 0) ? a0 : ((v == 1) ? a1 : a2);
+
+    float r = pulse;
+
+    return float4(
+        cos(angle) * r,
+        sin(angle) * r,
+        0,
+        1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    uint tri = logicalIndex / 3;
+    float hue = frac((float)tri * 0.021f + t * 0.08f);
+
+    return float4(hsv2rgb(float3(hue, 0.85f, 1)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangleExpandContract_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint tri = logicalIndex / 3;
+    uint v = logicalIndex % 3;
+
+    float phase = (float)tri * 0.17f;
+
+    float scale = 0.15f +
+        0.75f * (0.5f + 0.5f * sin(t * 1.8f + phase));
+
+    float2 p0 = float2( 0.0f,  1.0f);
+    float2 p1 = float2(-0.866f, -0.5f);
+    float2 p2 = float2( 0.866f, -0.5f);
+
+    float2 p = (v == 0) ? p0 : ((v == 1) ? p1 : p2);
+
+    return float4(p * scale, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float pulse = 0.5f + 0.5f * sin(t * 1.8f);
+    return float4(hsv2rgb(float3(0.08f + pulse * 0.15f, 0.9f, 1)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangleRotateAndScale_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint v = logicalIndex % 3;
+
+    float scale = 0.55f +
+        0.25f * sin(t * 2.0f);
+
+    float angle = t * 0.9f;
+
+    float2 p0 = float2(0, 0.9f);
+    float2 p1 = float2(-0.78f, -0.45f);
+    float2 p2 = float2(0.78f, -0.45f);
+
+    float2 p = (v == 0) ? p0 : ((v == 1) ? p1 : p2);
+
+    p *= scale;
+
+    float cs = cos(angle);
+    float sn = sin(angle);
+
+    p = float2(
+        p.x * cs - p.y * sn,
+        p.x * sn + p.y * cs);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    return float4(
+        hsv2rgb(float3(frac(t * 0.08f), 0.85f, 1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangleSquashStretch_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint v = logicalIndex % 3;
+
+    float squash = 0.45f +
+        0.45f * (0.5f + 0.5f * sin(t * 2.4f));
+
+    float stretch = 1.5f - squash;
+
+    float2 p0 = float2( 0.0f,  0.8f);
+    float2 p1 = float2(-0.75f, -0.55f);
+    float2 p2 = float2( 0.75f, -0.55f);
+
+    float2 p = (v == 0) ? p0 : ((v == 1) ? p1 : p2);
+
+    p.x *= stretch;
+    p.y *= squash;
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float v = 0.5f + 0.5f * sin(t * 2.4f);
+    return float4(hsv2rgb(float3(0.55f + v * 0.2f, 0.9f, 1)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangleShear_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint v = logicalIndex % 3;
+
+    float shear = sin(t * 1.7f) * 0.9f;
+
+    float2 p0 = float2( 0.0f,  0.85f);
+    float2 p1 = float2(-0.8f, -0.55f);
+    float2 p2 = float2( 0.8f, -0.55f);
+
+    float2 p = (v == 0) ? p0 : ((v == 1) ? p1 : p2);
+
+    p.x += p.y * shear;
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    return float4(hsv2rgb(float3(frac(0.5f + t * 0.1f), 0.8f, 1)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangleTwist_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint v = logicalIndex % 3;
+
+    float2 p0 = float2( 0.0f,  0.85f);
+    float2 p1 = float2(-0.8f, -0.55f);
+    float2 p2 = float2( 0.8f, -0.55f);
+
+    float2 p = (v == 0) ? p0 : ((v == 1) ? p1 : p2);
+
+    float twist = t * 1.4f;
+
+    float cs = cos(twist);
+    float sn = sin(twist);
+
+    float2 rotated = float2(
+        p.x * cs - p.y * sn,
+        p.x * sn + p.y * cs);
+
+    float radialScale =
+        0.55f +
+        0.35f * sin(t * 2.0f);
+
+    rotated *= radialScale;
+
+    return float4(rotated, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    return float4(
+        hsv2rgb(float3(frac(t * 0.12f), 1, 1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangleOrbitVertices_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint v = logicalIndex % 3;
+
+    float baseAngle =
+        (v == 0) ? 0.0f :
+        ((v == 1) ? 2.0943951f : 4.1887902f);
+
+    float orbit = 0.18f +
+        0.22f * (0.5f + 0.5f * sin(t * 1.6f));
+
+    float radius = 0.45f;
+
+    float angle = baseAngle + t * 0.7f;
+
+    float2 center = float2(
+        cos(angle) * orbit,
+        sin(angle) * orbit);
+
+    float localAngle = baseAngle + t * 2.0f;
+
+    float2 vertex = float2(
+        cos(localAngle),
+        sin(localAngle)) * radius;
+
+    return float4(center + vertex, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float hue = frac((float)(logicalIndex % 3) * 0.33f + t * 0.08f);
+    return float4(hsv2rgb(float3(hue, 0.85f, 1)), 1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangleBreathe_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint v = logicalIndex % 3;
+
+    float breathe =
+        0.55f +
+        0.35f * sin(t * 1.25f);
+
+    float angle =
+        -1.5707963f +
+        (float)v * 2.0943951f;
+
+    float radius =
+        breathe +
+        0.08f * sin(t * 3.0f + (float)v);
+
+    return float4(
+        cos(angle) * radius,
+        sin(angle) * radius,
+        0,
+        1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float brightness =
+        0.7f +
+        0.3f * sin(t * 1.25f);
+
+    return float4(
+        hsv2rgb(float3(0.8f + t * 0.04f, 0.75f, brightness)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangleMelt_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint v = logicalIndex % 3;
+
+    float2 p0 = float2( 0.0f,  0.8f);
+    float2 p1 = float2(-0.75f, -0.55f);
+    float2 p2 = float2( 0.75f, -0.55f);
+
+    float2 p = (v == 0) ? p0 : ((v == 1) ? p1 : p2);
+
+    float melt =
+        0.25f +
+        0.75f * (0.5f + 0.5f * sin(t * 1.1f));
+
+    if (v == 0)
+        p.y -= melt * 0.65f;
+
+    if (v == 1)
+        p.x += melt * 0.55f;
+
+    if (v == 2)
+        p.x -= melt * 0.55f;
+
+    p.y += sin(p.x * 7.0f + t * 2.0f) * melt * 0.15f;
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float melt = 0.5f + 0.5f * sin(t * 1.1f);
+
+    return float4(
+        hsv2rgb(float3(0.03f + melt * 0.12f, 0.9f, 1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangleFold_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint v = logicalIndex % 3;
+
+    float2 p0 = float2( 0.0f,  0.9f);
+    float2 p1 = float2(-0.8f, -0.5f);
+    float2 p2 = float2( 0.8f, -0.5f);
+
+    float2 p = (v == 0) ? p0 : ((v == 1) ? p1 : p2);
+
+    float fold =
+        0.5f +
+        0.5f * sin(t * 1.5f);
+
+    if (v == 0)
+        p.x += sin(fold * 3.14159265f) * 0.7f;
+
+    if (v == 1)
+        p.y += fold * 0.25f;
+
+    if (v == 2)
+        p.y -= fold * 0.25f;
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float fold = 0.5f + 0.5f * sin(t * 1.5f);
+
+    return float4(
+        hsv2rgb(float3(frac(0.15f + fold * 0.35f), 0.9f, 1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangleMorphToDiamond_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    // Smooth 0 -> 1 -> 0 cycle.
+    float morph = 0.5f + 0.5f * sin(t * 1.2f);
+
+    // Start shape: upward-pointing triangle.
+    float2 triangleTop    = float2( 0.0f,  0.9f);
+    float2 triangleLeft   = float2(-0.8f, -0.6f);
+    float2 triangleRight  = float2( 0.8f, -0.6f);
+
+    // Target shape: genuine diamond.
+    float2 diamondTop     = float2( 0.0f,  0.95f);
+    float2 diamondLeft    = float2(-0.72f, 0.0f);
+    float2 diamondBottom  = float2( 0.0f, -0.95f);
+    float2 diamondRight   = float2( 0.72f, 0.0f);
+
+    float2 p;
+
+    if (triIdx == 0u)
+    {
+        // Triangle 0:
+        // triangleTop -> triangleLeft -> triangleRight
+        //
+        // Morphs into:
+        // diamondTop -> diamondLeft -> diamondBottom
+
+        float2 a = lerp(triangleTop,   diamondTop,    morph);
+        float2 b = lerp(triangleLeft,  diamondLeft,   morph);
+        float2 c = lerp(triangleRight, diamondBottom, morph);
+
+        p = (vertIdx == 0u) ? a :
+            (vertIdx == 1u) ? b : c;
+    }
+    else
+    {
+        // Triangle 1 starts collapsed into the triangle's
+        // right-hand side and progressively opens to become
+        // the right half of the diamond.
+
+        float2 a = lerp(triangleTop,   diamondTop,    morph);
+        float2 b = lerp(triangleRight, diamondBottom,  morph);
+        float2 c = lerp(triangleRight, diamondRight,  morph);
+
+        p = (vertIdx == 0u) ? a :
+            (vertIdx == 1u) ? b : c;
+    }
+
+    // Gentle continuous rotation.
+    float angle = sin(t * 0.45f) * 0.35f;
+
+    float s = sin(angle);
+    float c = cos(angle);
+
+    float2 rotated = float2(
+        p.x * c - p.y * s,
+        p.x * s + p.y * c
+    );
+
+    return float4(rotated, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+
+    float hue = frac(
+        (float)triIdx * 0.18f +
+        t * 0.08f
+    );
+
+    return float4(
+        hsv2rgb(float3(hue, 0.85f, 1.0f)),
+        1.0f
+    );
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangleWaveVertices_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint v = logicalIndex % 3;
+
+    float2 p0 = float2( 0.0f,  0.85f);
+    float2 p1 = float2(-0.8f, -0.55f);
+    float2 p2 = float2( 0.8f, -0.55f);
+
+    float2 p = (v == 0) ? p0 : ((v == 1) ? p1 : p2);
+
+    float wave =
+        sin(t * 2.0f + p.x * 6.0f) * 0.2f;
+
+    p.y += wave;
+
+    p.x +=
+        sin(t * 1.3f + p.y * 5.0f) * 0.15f;
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float wave = 0.5f + 0.5f * sin(t * 2.0f);
+
+    return float4(
+        hsv2rgb(float3(0.45f + wave * 0.2f, 0.9f, 1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangleHeartbeat_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint v = logicalIndex % 3;
+
+    float heartbeat =
+        0.55f +
+        0.35f * pow(
+            max(0.0f, sin(t * 3.0f)),
+            8.0f);
+
+    float2 p0 = float2( 0.0f,  0.85f);
+    float2 p1 = float2(-0.8f, -0.55f);
+    float2 p2 = float2( 0.8f, -0.55f);
+
+    float2 p = (v == 0) ? p0 : ((v == 1) ? p1 : p2);
+
+    p *= heartbeat;
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float beat =
+        pow(max(0.0f, sin(t * 3.0f)), 8.0f);
+
+    return float4(
+        hsv2rgb(float3(0.98f, 0.8f, 0.65f + beat * 0.35f)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangleSpinPulse_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint v = logicalIndex % 3;
+
+    float pulse =
+        0.55f +
+        0.25f * sin(t * 2.0f);
+
+    float angle =
+        t * 1.7f;
+
+    float2 p0 = float2( 0.0f,  0.9f);
+    float2 p1 = float2(-0.8f, -0.55f);
+    float2 p2 = float2( 0.8f, -0.55f);
+
+    float2 p = (v == 0) ? p0 : ((v == 1) ? p1 : p2);
+
+    p *= pulse;
+
+    float cs = cos(angle);
+    float sn = sin(angle);
+
+    p = float2(
+        p.x * cs - p.y * sn,
+        p.x * sn + p.y * cs);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float pulse = 0.5f + 0.5f * sin(t * 2.0f);
+
+    return float4(
+        hsv2rgb(float3(frac(t * 0.12f + pulse * 0.2f), 1, 1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangleWobble_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint v = logicalIndex % 3;
+
+    float2 p0 = float2( 0.0f,  0.85f);
+    float2 p1 = float2(-0.8f, -0.55f);
+    float2 p2 = float2( 0.8f, -0.55f);
+
+    float2 p = (v == 0) ? p0 : ((v == 1) ? p1 : p2);
+
+    float phase = (float)v * 2.0943951f;
+
+    p.x += sin(t * 2.1f + phase) * 0.25f;
+    p.y += cos(t * 1.7f + phase) * 0.18f;
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float v = (float)(logicalIndex % 3);
+
+    return float4(
+        hsv2rgb(float3(frac(v * 0.33f + t * 0.07f), 0.85f, 1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangleBend_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint v = logicalIndex % 3;
+
+    float2 p0 = float2( 0.0f,  0.9f);
+    float2 p1 = float2(-0.8f, -0.55f);
+    float2 p2 = float2( 0.8f, -0.55f);
+
+    float2 p = (v == 0) ? p0 : ((v == 1) ? p1 : p2);
+
+    float bend =
+        sin(t * 1.4f) * 0.8f;
+
+    p.x += bend * p.y * p.y;
+
+    float scale =
+        0.65f +
+        0.2f * sin(t * 2.1f);
+
+    p *= scale;
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float bend = 0.5f + 0.5f * sin(t * 1.4f);
+
+    return float4(
+        hsv2rgb(float3(0.3f + bend * 0.3f, 0.85f, 1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangleExplodeContract_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint v = logicalIndex % 3;
+
+    float2 p0 = float2( 0.0f,  0.85f);
+    float2 p1 = float2(-0.75f, -0.55f);
+    float2 p2 = float2( 0.75f, -0.55f);
+
+    float2 p = (v == 0) ? p0 : ((v == 1) ? p1 : p2);
+
+    float amount =
+        0.05f +
+        0.85f * (0.5f + 0.5f * sin(t * 1.0f));
+
+    float2 center = float2(0, 0);
+
+    p = lerp(p, p * 1.8f, amount);
+
+    // Add a small rotating displacement while expanded.
+    float angle = t * 1.8f + (float)v * 2.0943951f;
+
+    p += float2(
+        cos(angle),
+        sin(angle)) * amount * 0.18f;
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float amount =
+        0.5f +
+        0.5f * sin(t);
+
+    return float4(
+        hsv2rgb(float3(0.02f + amount * 0.08f, 0.9f, 1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangleRiseFall_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint v = logicalIndex % 3;
+
+    float2 p0 = float2( 0.0f,  0.85f);
+    float2 p1 = float2(-0.8f, -0.55f);
+    float2 p2 = float2( 0.8f, -0.55f);
+
+    float2 p = (v == 0) ? p0 : ((v == 1) ? p1 : p2);
+
+    float amount =
+        0.5f +
+        0.5f * sin(t * 1.25f);
+
+    float vertical =
+        sin(amount * 3.14159265f) * 0.75f;
+
+    p.y += vertical;
+
+    p.x *=
+        0.65f +
+        amount * 0.55f;
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float amount = 0.5f + 0.5f * sin(t * 1.25f);
+
+    return float4(
+        hsv2rgb(float3(0.6f + amount * 0.25f, 0.9f, 1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangleMorphSquircle_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint v = logicalIndex % 3;
+
+    float2 p0 = float2( 0.0f,  0.9f);
+    float2 p1 = float2(-0.8f, -0.55f);
+    float2 p2 = float2( 0.8f, -0.55f);
+
+    float2 p = (v == 0) ? p0 : ((v == 1) ? p1 : p2);
+
+    float morph =
+        0.5f +
+        0.5f * sin(t * 0.8f);
+
+    float2 curved = p;
+
+    curved.x *=
+        1.0f -
+        0.25f * abs(p.y);
+
+    curved.y +=
+        sin(p.x * 4.0f) *
+        morph * 0.18f;
+
+    p = lerp(p, curved, morph);
+
+    float scale =
+        0.55f +
+        morph * 0.35f;
+
+    p *= scale;
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float morph = 0.5f + 0.5f * sin(t * 0.8f);
+
+    return float4(
+        hsv2rgb(float3(0.75f + morph * 0.2f, 0.8f, 1)),
+        1);
+}
+)";
+
+
+    // ============================================================================
+// Triangle-built polygon POC shaders
+// ============================================================================
+
+    static const char* g_VertexArt_POC_TrianglesFormRotatingHexagon_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float triCount = max(floor(vertexCount / 3.0f), 1.0f);
+
+    // Six triangles form a hexagonal rosette.
+    float segment = fmod((float)triIdx, 6.0f);
+    float angle = segment * 1.04719755f + t * 0.6f;
+
+    float innerRadius = 0.22f;
+    float outerRadius = 0.72f;
+
+    float pulse = 0.85f + 0.15f * sin(t * 2.0f + segment);
+
+    innerRadius *= pulse;
+    outerRadius *= pulse;
+
+    float2 p0 = float2(0, 0);
+    float2 p1 = float2(
+        cos(angle) * outerRadius,
+        sin(angle) * outerRadius);
+    float2 p2 = float2(
+        cos(angle + 1.04719755f) * innerRadius,
+        sin(angle + 1.04719755f) * innerRadius);
+
+    float2 p = (vertIdx == 0u) ? p0 : ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+
+    return float4(
+        hsv2rgb(float3(
+            frac((float)triIdx / 6.0f + t * 0.08f),
+            0.85f,
+            1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TrianglesExpandIntoHexagon_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float segment = fmod((float)triIdx, 6.0f);
+
+    float phase = 0.5f + 0.5f * sin(t * 1.2f);
+
+    float centerRadius = 0.12f + phase * 0.32f;
+    float outerRadius = 0.18f + phase * 0.62f;
+
+    float a0 = segment * 1.04719755f + t * 0.25f;
+    float a1 = a0 + 1.04719755f;
+
+    float2 p0 = float2(
+        cos(a0) * centerRadius,
+        sin(a0) * centerRadius);
+
+    float2 p1 = float2(
+        cos(a0) * outerRadius,
+        sin(a0) * outerRadius);
+
+    float2 p2 = float2(
+        cos(a1) * outerRadius,
+        sin(a1) * outerRadius);
+
+    float2 p = (vertIdx == 0u) ? p0 : ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float phase = 0.5f + 0.5f * sin(t * 1.2f);
+
+    return float4(
+        hsv2rgb(float3(
+            0.1f + phase * 0.15f,
+            0.9f,
+            1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TrianglesRotateIntoSquare_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float segment = fmod((float)triIdx, 4.0f);
+
+    float morph = 0.5f + 0.5f * sin(t * 1.0f);
+
+    float radius = lerp(0.35f, 0.68f, morph);
+
+    float a0 = segment * 1.5707963f + t * 0.5f;
+    float a1 = a0 + 1.5707963f;
+
+    float2 center = float2(
+        cos(a0) * 0.08f,
+        sin(a0) * 0.08f);
+
+    float2 p0 = center;
+
+    float2 p1 = float2(
+        cos(a0) * radius,
+        sin(a0) * radius);
+
+    float2 p2 = float2(
+        cos(a1) * radius,
+        sin(a1) * radius);
+
+    float2 p = (vertIdx == 0u) ? p0 : ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float morph = 0.5f + 0.5f * sin(t);
+
+    return float4(
+        hsv2rgb(float3(
+            0.55f + morph * 0.2f,
+            0.85f,
+            1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TrianglesRotateIntoPentagon_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float segment = fmod((float)triIdx, 5.0f);
+
+    float morph = 0.5f + 0.5f * sin(t * 0.9f);
+
+    float innerRadius = lerp(0.05f, 0.38f, morph);
+    float outerRadius = lerp(0.25f, 0.82f, morph);
+
+    float a0 = segment * 1.25663706f + t * 0.35f;
+    float a1 = a0 + 1.25663706f;
+
+    float2 p0 = float2(
+        cos(a0) * innerRadius,
+        sin(a0) * innerRadius);
+
+    float2 p1 = float2(
+        cos(a0) * outerRadius,
+        sin(a0) * outerRadius);
+
+    float2 p2 = float2(
+        cos(a1) * outerRadius,
+        sin(a1) * outerRadius);
+
+    float2 p = (vertIdx == 0u) ? p0 : ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+
+    return float4(
+        hsv2rgb(float3(
+            frac((float)triIdx / 5.0f + t * 0.06f),
+            0.9f,
+            1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TrianglesRotateIntoStar_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float segment = fmod((float)triIdx, 10.0f);
+
+    float morph = 0.5f + 0.5f * sin(t * 1.15f);
+
+    float outerRadius =
+        lerp(0.35f, 0.85f, morph);
+
+    float innerRadius =
+        lerp(0.12f, 0.32f, morph);
+
+    float a0 = segment * 0.62831853f + t * 0.4f;
+    float a1 = a0 + 0.62831853f;
+
+    float2 p0 = float2(
+        cos(a0) * innerRadius,
+        sin(a0) * innerRadius);
+
+    float2 p1 = float2(
+        cos(a0) * outerRadius,
+        sin(a0) * outerRadius);
+
+    float2 p2 = float2(
+        cos(a1) * innerRadius,
+        sin(a1) * innerRadius);
+
+    float2 p = (vertIdx == 0u) ? p0 : ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float morph = 0.5f + 0.5f * sin(t * 1.15f);
+
+    return float4(
+        hsv2rgb(float3(
+            0.92f + morph * 0.08f,
+            0.85f,
+            1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TrianglesSpinStarburst_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float segment = fmod((float)triIdx, 12.0f);
+
+    float pulse =
+        0.4f +
+        0.45f * (0.5f + 0.5f * sin(t * 2.0f));
+
+    float angle =
+        segment * 0.523598776f +
+        t * 0.8f;
+
+    float tipRadius =
+        pulse *
+        (0.75f + 0.25f * sin(t * 3.0f + segment));
+
+    float sideRadius = pulse * 0.15f;
+
+    float2 p0 = float2(
+        cos(angle) * tipRadius,
+        sin(angle) * tipRadius);
+
+    float2 p1 = float2(
+        cos(angle - 0.22f) * sideRadius,
+        sin(angle - 0.22f) * sideRadius);
+
+    float2 p2 = float2(
+        cos(angle + 0.22f) * sideRadius,
+        sin(angle + 0.22f) * sideRadius);
+
+    float2 p = (vertIdx == 0u) ? p0 : ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+
+    return float4(
+        hsv2rgb(float3(
+            frac((float)triIdx / 12.0f + t * 0.1f),
+            1,
+            1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TrianglesFormRotatingOctagon_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float segment = fmod((float)triIdx, 8.0f);
+
+    float morph =
+        0.5f +
+        0.5f * sin(t * 0.8f);
+
+    float outerRadius =
+        0.35f +
+        morph * 0.5f;
+
+    float innerRadius =
+        0.03f +
+        morph * 0.12f;
+
+    float a0 =
+        segment * 0.785398163f +
+        t * 0.45f;
+
+    float a1 = a0 + 0.785398163f;
+
+    float2 p0 = float2(
+        cos(a0) * innerRadius,
+        sin(a0) * innerRadius);
+
+    float2 p1 = float2(
+        cos(a0) * outerRadius,
+        sin(a0) * outerRadius);
+
+    float2 p2 = float2(
+        cos(a1) * outerRadius,
+        sin(a1) * outerRadius);
+
+    float2 p = (vertIdx == 0u) ? p0 : ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float morph =
+        0.5f +
+        0.5f * sin(t * 0.8f);
+
+    return float4(
+        hsv2rgb(float3(
+            0.35f + morph * 0.25f,
+            0.85f,
+            1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TrianglesFormRotatingDecagon_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float segment = fmod((float)triIdx, 10.0f);
+
+    float scale =
+        0.45f +
+        0.3f * sin(t * 1.4f);
+
+    float angle =
+        segment * 0.62831853f +
+        t * 0.5f;
+
+    float nextAngle =
+        angle + 0.62831853f;
+
+    float2 p0 = float2(
+        cos(angle) * 0.06f,
+        sin(angle) * 0.06f);
+
+    float2 p1 = float2(
+        cos(angle) * scale,
+        sin(angle) * scale);
+
+    float2 p2 = float2(
+        cos(nextAngle) * scale,
+        sin(nextAngle) * scale);
+
+    float2 p = (vertIdx == 0u) ? p0 : ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+
+    return float4(
+        hsv2rgb(float3(
+            frac((float)triIdx / 10.0f + t * 0.07f),
+            0.9f,
+            1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TrianglesCollapseToCenter_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float segment = fmod((float)triIdx, 12.0f);
+
+    float phase =
+        0.5f +
+        0.5f * sin(t * 1.0f);
+
+    float radius =
+        0.85f * (1.0f - phase);
+
+    float angle =
+        segment * 0.523598776f +
+        t * 0.5f;
+
+    float2 center = float2(
+        cos(angle) * radius,
+        sin(angle) * radius);
+
+    float2 p0 = center;
+
+    float2 p1 = center + float2(
+        cos(angle) * 0.18f,
+        sin(angle) * 0.18f);
+
+    float2 p2 = center + float2(
+        cos(angle + 0.25f) * 0.18f,
+        sin(angle + 0.25f) * 0.18f);
+
+    p0 *= (1.0f - phase);
+    p1 *= (1.0f - phase);
+    p2 *= (1.0f - phase);
+
+    float2 p = (vertIdx == 0u) ? p0 : ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float phase = 0.5f + 0.5f * sin(t);
+
+    return float4(
+        hsv2rgb(float3(0.6f + phase * 0.3f, 0.9f, 1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TrianglesExpandFromCenter_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float segment = fmod((float)triIdx, 16.0f);
+
+    float phase =
+        0.5f +
+        0.5f * sin(t * 1.1f);
+
+    // Triangles move radially outward from the centre.
+    float radius =
+        phase * 0.85f;
+
+    float angle =
+        segment * 0.392699082f +
+        t * 0.4f;
+
+    float2 direction = float2(
+        cos(angle),
+        sin(angle));
+
+    float2 tangent = float2(
+        -direction.y,
+        direction.x);
+
+    float triangleSize =
+        0.025f +
+        phase * 0.075f;
+
+    // The triangle has a radial base and a tangential width.
+    float2 p0 =
+        direction * max(radius - triangleSize, 0.0f);
+
+    float2 p1 =
+        direction * (radius + triangleSize);
+
+    float2 p2 =
+        direction * (radius - triangleSize) +
+        tangent * triangleSize * 1.8f;
+
+    float2 p =
+        (vertIdx == 0u)
+        ? p0
+        : ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+
+    return float4(
+        hsv2rgb(float3(
+            frac((float)triIdx / 16.0f + t * 0.08f),
+            0.9f,
+            1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TrianglesOrbitAndRotatePolygon_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float segment = fmod((float)triIdx, 8.0f);
+
+    float polygonRotation = t * 0.7f;
+
+    float orbitAngle =
+        segment * 0.785398163f +
+        polygonRotation;
+
+    float orbitRadius =
+        0.45f +
+        0.18f * sin(t * 1.5f + segment);
+
+    float centerX = cos(orbitAngle) * orbitRadius;
+    float centerY = sin(orbitAngle) * orbitRadius;
+
+    float localAngle =
+        polygonRotation +
+        (float)vertIdx * 2.0943951f;
+
+    float localRadius =
+        0.12f +
+        0.08f * sin(t * 2.0f + segment);
+
+    float2 p = float2(
+        centerX + cos(localAngle) * localRadius,
+        centerY + sin(localAngle) * localRadius);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+
+    return float4(
+        hsv2rgb(float3(
+            frac((float)triIdx / 8.0f + t * 0.05f),
+            0.8f,
+            1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TrianglesMorphPolygonSides_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float morph =
+        0.5f +
+        0.5f * sin(t * 0.7f);
+
+    // Continuously morph between 3, 4, 5, 6, 7 and 8 sides.
+    float sideCount =
+        3.0f + morph * 5.0f;
+
+    float segment =
+        fmod((float)triIdx, 8.0f);
+
+    float sideAngle =
+        6.2831853f / sideCount;
+
+    float angle0 =
+        segment * sideAngle +
+        t * 0.35f;
+
+    float angle1 =
+        angle0 + sideAngle;
+
+    float radius =
+        0.3f + morph * 0.55f;
+
+    float2 p0 = float2(
+        cos(angle0) * 0.04f,
+        sin(angle0) * 0.04f);
+
+    float2 p1 = float2(
+        cos(angle0) * radius,
+        sin(angle0) * radius);
+
+    float2 p2 = float2(
+        cos(angle1) * radius,
+        sin(angle1) * radius);
+
+    float2 p = (vertIdx == 0u) ? p0 : ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float morph =
+        0.5f +
+        0.5f * sin(t * 0.7f);
+
+    return float4(
+        hsv2rgb(float3(
+            frac(morph * 0.8f + t * 0.05f),
+            0.9f,
+            1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TrianglesSpiralPolygon_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float k = (float)triIdx;
+
+    float radius =
+        0.015f * pow(1.12f, k);
+
+    float angle =
+        k * 0.55f +
+        t * 0.7f;
+
+    float triangleScale =
+        0.025f +
+        radius * 0.18f;
+
+    float2 center = float2(
+        cos(angle) * radius,
+        sin(angle) * radius);
+
+    float localAngle =
+        angle +
+        (float)vertIdx * 2.0943951f;
+
+    float2 p =
+        center +
+        float2(
+            cos(localAngle),
+            sin(localAngle)) *
+        triangleScale;
+
+    float pulse =
+        0.75f +
+        0.25f * sin(t * 2.0f + k * 0.25f);
+
+    p *= pulse;
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+
+    return float4(
+        hsv2rgb(float3(
+            frac((float)triIdx * 0.025f + t * 0.08f),
+            0.85f,
+            1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TrianglesRotateScaleIndependently_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float k = (float)triIdx;
+
+    float columns = 8.0f;
+    float rows = 8.0f;
+
+    float col = fmod(k, columns);
+    float row = floor(k / columns);
+
+    float x = (col / (columns - 1.0f)) * 1.8f - 0.9f;
+    float y = (row / (rows - 1.0f)) * 1.8f - 0.9f;
+
+    float phase = k * 0.27f;
+
+    float scale =
+        0.035f +
+        0.055f *
+        (0.5f + 0.5f * sin(t * 2.0f + phase));
+
+    float angle =
+        t * 0.8f +
+        phase;
+
+    float localAngle =
+        (float)vertIdx * 2.0943951f;
+
+    float2 p = float2(
+        cos(localAngle) * scale,
+        sin(localAngle) * scale);
+
+    float cs = cos(angle);
+    float sn = sin(angle);
+
+    p = float2(
+        p.x * cs - p.y * sn,
+        p.x * sn + p.y * cs);
+
+    p += float2(x, y);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+
+    return float4(
+        hsv2rgb(float3(
+            frac((float)triIdx * 0.025f + t * 0.05f),
+            0.85f,
+            1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TrianglesBuildGrowingFlower_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float petal = fmod((float)triIdx, 12.0f);
+
+    float angle =
+        petal * 0.523598776f +
+        t * 0.35f;
+
+    float breathe =
+        0.5f +
+        0.5f * sin(t * 1.4f);
+
+    float petalLength =
+        0.25f +
+        breathe * 0.55f;
+
+    float petalWidth =
+        0.05f +
+        breathe * 0.13f;
+
+    float2 center = float2(
+        cos(angle) * 0.08f,
+        sin(angle) * 0.08f);
+
+    float2 direction = float2(
+        cos(angle),
+        sin(angle));
+
+    float2 tangent = float2(
+        -direction.y,
+        direction.x);
+
+    float2 p0 = center;
+
+    float2 p1 =
+        center +
+        direction * petalLength +
+        tangent * petalWidth;
+
+    float2 p2 =
+        center +
+        direction * petalLength -
+        tangent * petalWidth;
+
+    float2 p =
+        (vertIdx == 0u) ? p0 :
+        ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+
+    return float4(
+        hsv2rgb(float3(
+            frac((float)triIdx / 12.0f + t * 0.05f),
+            0.85f,
+            1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TrianglesFlowerPetalsRotate_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float petal = fmod((float)triIdx, 16.0f);
+
+    float angle =
+        petal * 0.392699082f +
+        t * 0.5f;
+
+    float pulse =
+        0.5f +
+        0.5f * sin(t * 2.0f + petal * 0.5f);
+
+    float inner =
+        0.08f +
+        pulse * 0.08f;
+
+    float outer =
+        0.3f +
+        pulse * 0.55f;
+
+    float width =
+        0.03f +
+        pulse * 0.12f;
+
+    float2 direction =
+        float2(cos(angle), sin(angle));
+
+    float2 tangent =
+        float2(-direction.y, direction.x);
+
+    float2 p0 =
+        direction * inner;
+
+    float2 p1 =
+        direction * outer +
+        tangent * width;
+
+    float2 p2 =
+        direction * outer -
+        tangent * width;
+
+    float2 p =
+        (vertIdx == 0u) ? p0 :
+        ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+
+    return float4(
+        hsv2rgb(float3(
+            frac((float)triIdx / 16.0f + t * 0.06f),
+            0.9f,
+            1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TrianglesBuildRotatingGear_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float tooth = fmod((float)triIdx, 16.0f);
+
+    float angle =
+        tooth * 0.392699082f +
+        t * 0.4f;
+
+    float innerRadius = 0.45f;
+    float outerRadius =
+        0.62f +
+        0.10f * sin(t * 2.0f);
+
+    float toothPhase = fmod(tooth, 2.0f);
+
+    float radius =
+        (toothPhase < 1.0f)
+        ? outerRadius
+        : innerRadius;
+
+    float width = 0.20f;
+
+    float2 p0 = float2(
+        cos(angle) * 0.05f,
+        sin(angle) * 0.05f);
+
+    float2 p1 = float2(
+        cos(angle - width) * radius,
+        sin(angle - width) * radius);
+
+    float2 p2 = float2(
+        cos(angle + width) * radius,
+        sin(angle + width) * radius);
+
+    float2 p =
+        (vertIdx == 0u) ? p0 :
+        ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+
+    return float4(
+        hsv2rgb(float3(
+            frac((float)triIdx / 16.0f + t * 0.04f),
+            0.8f,
+            1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TrianglesExplodeIntoCircle_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float count =
+        max(floor(vertexCount / 3.0f), 1.0f);
+
+    float u =
+        (float)triIdx / count;
+
+    float angle =
+        u * 6.2831853f +
+        t * 0.35f;
+
+    float phase =
+        0.5f +
+        0.5f * sin(t * 1.2f);
+
+    float radius =
+        0.05f +
+        phase * 0.85f;
+
+    float2 center =
+        float2(
+            cos(angle) * radius,
+            sin(angle) * radius);
+
+    float localScale =
+        0.02f +
+        0.08f * phase;
+
+    float localAngle =
+        angle +
+        (float)vertIdx * 2.0943951f;
+
+    float2 p =
+        center +
+        float2(
+            cos(localAngle),
+            sin(localAngle)) *
+        localScale;
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float u =
+        (float)(logicalIndex / 3u) /
+        max(floor(vertexCount / 3.0f), 1.0f);
+
+    return float4(
+        hsv2rgb(float3(
+            frac(u + t * 0.08f),
+            0.9f,
+            1)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TrianglesCollapseFromPolygon_Source = R"(
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float segment = fmod((float)triIdx, 10.0f);
+
+    float phase =
+        0.5f +
+        0.5f * sin(t * 0.8f);
+
+    float radius =
+        lerp(0.04f, 0.8f, phase);
+
+    float angle =
+        segment * 0.62831853f +
+        t * 0.3f;
+
+    float2 p0 =
+        float2(
+            cos(angle) * radius,
+            sin(angle) * radius);
+
+    float2 p1 =
+        float2(
+            cos(angle + 0.62831853f) * radius,
+            sin(angle + 0.62831853f) * radius);
+
+    float2 p2 =
+        float2(
+            cos(angle) * radius * 0.15f,
+            sin(angle) * radius * 0.15f);
+
+    float2 p =
+        (vertIdx == 0u) ? p0 :
+        ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float phase =
+        0.5f +
+        0.5f * sin(t * 0.8f);
+
+    return float4(
+        hsv2rgb(float3(
+            0.5f + phase * 0.25f,
+            0.85f,
+            1)),
+        1);
+}
+)";
+
+    static const char* g_VertexArt_POC_TriangulatedTriangleToSquare_Source = R"(
+float PolygonRadius(float angle, float sides, float apothem)
+{
+    float sector = 6.283185307f / sides;
+    float local = fmod(angle + sector * 0.5f, sector) - sector * 0.5f;
+    return apothem / cos(local);
+}
+
+float2 ShapePoint(float angle, float sides, float radius)
+{
+    float r = PolygonRadius(angle, sides, radius);
+    return float2(cos(angle), sin(angle)) * r;
+}
+
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float morph = 0.5f + 0.5f * sin(t * 0.9f);
+
+    float angle0 = (float)triIdx * 0.523598776f + t * 0.25f;
+    float angle1 = (float)(triIdx + 1u) * 0.523598776f + t * 0.25f;
+
+    float2 p0 = float2(0, 0);
+
+    float2 trianglePoint0 = ShapePoint(angle0, 3.0f, 0.48f);
+    float2 trianglePoint1 = ShapePoint(angle1, 3.0f, 0.48f);
+
+    float2 squarePoint0 = ShapePoint(angle0, 4.0f, 0.52f);
+    float2 squarePoint1 = ShapePoint(angle1, 4.0f, 0.52f);
+
+    float2 p1 = lerp(trianglePoint0, squarePoint0, morph);
+    float2 p2 = lerp(trianglePoint1, squarePoint1, morph);
+
+    float2 p =
+        (vertIdx == 0u) ? p0 :
+        ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float morph = 0.5f + 0.5f * sin(t * 0.9f);
+
+    return float4(
+        hsv2rgb(float3(
+            0.08f + morph * 0.12f,
+            0.9f,
+            1.0f)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangulatedSquareToOctagon_Source = R"(
+float PolygonRadius(float angle, float sides, float apothem)
+{
+    float sector = 6.283185307f / sides;
+
+    float local =
+        fmod(angle + sector * 0.5f, sector) -
+        sector * 0.5f;
+
+    return apothem / cos(local);
+}
+
+float2 ShapePoint(float angle, float sides, float apothem)
+{
+    float radius =
+        PolygonRadius(angle, sides, apothem);
+
+    return float2(cos(angle), sin(angle)) * radius;
+}
+
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    // Square <-> octagon.
+    float morph =
+        0.5f + 0.5f * sin(t * 0.8f);
+
+    // Eight corresponding perimeter positions.
+    // 22.5 degree offset places the octagon vertices
+    // between the square's corner directions.
+    float angle0 =
+        -0.392699082f +
+        (float)triIdx * 0.785398163f +
+        t * 0.25f;
+
+    float angle1 =
+        -0.392699082f +
+        (float)(triIdx + 1u) * 0.785398163f +
+        t * 0.25f;
+
+    float2 square0 =
+        ShapePoint(angle0, 4.0f, 0.48f);
+
+    float2 square1 =
+        ShapePoint(angle1, 4.0f, 0.48f);
+
+    float2 octagon0 =
+        ShapePoint(angle0, 8.0f, 0.48f);
+
+    float2 octagon1 =
+        ShapePoint(angle1, 8.0f, 0.48f);
+
+    float2 p1 =
+        lerp(square0, octagon0, morph);
+
+    float2 p2 =
+        lerp(square1, octagon1, morph);
+
+    float2 p =
+        (vertIdx == 0u)
+            ? float2(0, 0)
+            : ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+
+    return float4(
+        hsv2rgb(float3(
+            frac((float)triIdx / 8.0f + t * 0.04f),
+            0.85f,
+            1.0f)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangulatedPentagonToStar_Source = R"(
+float PolygonRadius(float angle, float sides, float apothem)
+{
+    float sector = 6.283185307f / sides;
+    float local = fmod(angle + sector * 0.5f, sector) - sector * 0.5f;
+    return apothem / cos(local);
+}
+
+float2 ShapePoint(float angle, float sides, float radius)
+{
+    float r = PolygonRadius(angle, sides, radius);
+    return float2(cos(angle), sin(angle)) * r;
+}
+
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float morph =
+        0.5f + 0.5f * sin(t * 0.85f);
+
+    float angle0 =
+        (float)triIdx * 0.628318531f + t * 0.25f;
+
+    float angle1 =
+        (float)(triIdx + 1u) * 0.628318531f + t * 0.25f;
+
+    float pentagonRadius0 =
+        PolygonRadius(angle0, 5.0f, 0.50f);
+
+    float pentagonRadius1 =
+        PolygonRadius(angle1, 5.0f, 0.50f);
+
+    float starRadius0 =
+        ((triIdx & 1u) == 0u) ? 0.78f : 0.34f;
+
+    float starRadius1 =
+        (((triIdx + 1u) & 1u) == 0u) ? 0.78f : 0.34f;
+
+    float2 p1 =
+        lerp(
+            float2(cos(angle0), sin(angle0)) * pentagonRadius0,
+            float2(cos(angle0), sin(angle0)) * starRadius0,
+            morph);
+
+    float2 p2 =
+        lerp(
+            float2(cos(angle1), sin(angle1)) * pentagonRadius1,
+            float2(cos(angle1), sin(angle1)) * starRadius1,
+            morph);
+
+    float2 p =
+        (vertIdx == 0u) ? float2(0, 0) :
+        ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+
+    return float4(
+        hsv2rgb(float3(
+            frac((float)triIdx / 10.0f + t * 0.05f),
+            0.9f,
+            1.0f)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangulatedCircleToFlower_Source = R"(
+float2 ShapePoint(float angle, float morph)
+{
+    float baseRadius = 0.52f;
+
+    float flowerRadius =
+        baseRadius +
+        0.22f * (0.5f + 0.5f * cos(angle * 6.0f));
+
+    float radius =
+        lerp(baseRadius, flowerRadius, morph);
+
+    return float2(cos(angle), sin(angle)) * radius;
+}
+
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float morph =
+        0.5f + 0.5f * sin(t * 0.75f);
+
+    float angle0 =
+        (float)triIdx * 0.523598776f + t * 0.3f;
+
+    float angle1 =
+        (float)(triIdx + 1u) * 0.523598776f + t * 0.3f;
+
+    float2 hex0 =
+        ShapePoint(angle0, 0.0f);
+
+    float2 hex1 =
+        ShapePoint(angle1, 0.0f);
+
+    float2 flower0 =
+        ShapePoint(angle0, 1.0f);
+
+    float2 flower1 =
+        ShapePoint(angle1, 1.0f);
+
+    float2 p1 = lerp(hex0, flower0, morph);
+    float2 p2 = lerp(hex1, flower1, morph);
+
+    float2 p =
+        (vertIdx == 0u) ? float2(0, 0) :
+        ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    return float4(
+        hsv2rgb(float3(
+            0.30f + 0.10f * sin(t * 0.4f),
+            0.85f,
+            1.0f)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangulatedHexagonToGear_Source = R"(
+float PolygonRadius(float angle, float sides, float apothem)
+{
+    float sector = 6.283185307f / sides;
+    float local = fmod(angle + sector * 0.5f, sector) - sector * 0.5f;
+    return apothem / cos(local);
+}
+
+float2 ShapePoint(float angle, uint index, float morph)
+{
+    float hexRadius =
+        PolygonRadius(angle, 6.0f, 0.48f);
+
+    float gearRadius =
+        ((index & 1u) == 0u)
+        ? 0.72f
+        : 0.48f;
+
+    float radius =
+        lerp(hexRadius, gearRadius, morph);
+
+    return float2(cos(angle), sin(angle)) * radius;
+}
+
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float morph =
+        0.5f + 0.5f * sin(t * 0.9f);
+
+    float angle0 =
+        (float)triIdx * 0.523598776f + t * 0.25f;
+
+    float angle1 =
+        (float)(triIdx + 1u) * 0.523598776f + t * 0.25f;
+
+    float2 p1 =
+        ShapePoint(angle0, triIdx, morph);
+
+    float2 p2 =
+        ShapePoint(angle1, triIdx + 1u, morph);
+
+    float2 p =
+        (vertIdx == 0u) ? float2(0, 0) :
+        ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+
+    return float4(
+        hsv2rgb(float3(
+            frac((float)triIdx / 12.0f + t * 0.04f),
+            0.8f,
+            1.0f)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangulatedCircleToStar_Source = R"(
+float2 CirclePoint(float angle, float radius)
+{
+    return float2(cos(angle), sin(angle)) * radius;
+}
+
+float2 StarPoint(float angle, uint index)
+{
+    float radius =
+        ((index & 1u) == 0u)
+        ? 0.78f
+        : 0.32f;
+
+    return float2(cos(angle), sin(angle)) * radius;
+}
+
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float morph =
+        0.5f + 0.5f * sin(t * 0.7f);
+
+    float angle0 =
+        (float)triIdx * 0.523598776f + t * 0.35f;
+
+    float angle1 =
+        (float)(triIdx + 1u) * 0.523598776f + t * 0.35f;
+
+    float2 circle0 =
+        CirclePoint(angle0, 0.58f);
+
+    float2 circle1 =
+        CirclePoint(angle1, 0.58f);
+
+    float2 star0 =
+        StarPoint(angle0, triIdx);
+
+    float2 star1 =
+        StarPoint(angle1, triIdx + 1u);
+
+    float2 p1 = lerp(circle0, star0, morph);
+    float2 p2 = lerp(circle1, star1, morph);
+
+    float2 p =
+        (vertIdx == 0u) ? float2(0, 0) :
+        ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float morph =
+        0.5f + 0.5f * sin(t * 0.7f);
+
+    return float4(
+        hsv2rgb(float3(
+            0.85f + morph * 0.12f,
+            0.85f,
+            1.0f)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangulatedCircleToFlower_Source = R"(
+float2 ShapePoint(float angle, float morph)
+{
+    float circleRadius = 0.56f;
+
+    float flowerRadius =
+        0.56f +
+        0.18f * cos(angle * 6.0f);
+
+    float radius =
+        lerp(circleRadius, flowerRadius, morph);
+
+    return float2(cos(angle), sin(angle)) * radius;
+}
+
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float morph =
+        0.5f + 0.5f * sin(t * 0.8f);
+
+    float angle0 =
+        (float)triIdx * 0.523598776f + t * 0.3f;
+
+    float angle1 =
+        (float)(triIdx + 1u) * 0.523598776f + t * 0.3f;
+
+    float2 p1 =
+        ShapePoint(angle0, morph);
+
+    float2 p2 =
+        ShapePoint(angle1, morph);
+
+    float2 p =
+        (vertIdx == 0u) ? float2(0, 0) :
+        ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+
+    return float4(
+        hsv2rgb(float3(
+            frac((float)triIdx / 12.0f + t * 0.04f),
+            0.9f,
+            1.0f)),
+        1);
+}
+)";
+
+
+    static const char* g_VertexArt_POC_TriangulatedTriangleToStar_Source = R"(
+float PolygonRadius(float angle, float sides, float apothem)
+{
+    float sector = 6.283185307f / sides;
+    float local = fmod(angle + sector * 0.5f, sector) - sector * 0.5f;
+    return apothem / cos(local);
+}
+
+float2 TrianglePoint(float angle)
+{
+    return float2(cos(angle), sin(angle)) *
+           PolygonRadius(angle, 3.0f, 0.48f);
+}
+
+float2 StarPoint(float angle, uint index)
+{
+    float radius =
+        ((index & 1u) == 0u)
+        ? 0.78f
+        : 0.30f;
+
+    return float2(cos(angle), sin(angle)) * radius;
+}
+
+float4 GetPosition(uint logicalIndex, float vertexCount, float t)
+{
+    uint triIdx = logicalIndex / 3u;
+    uint vertIdx = logicalIndex % 3u;
+
+    float morph =
+        0.5f + 0.5f * sin(t * 0.65f);
+
+    float angle0 =
+        (float)triIdx * 0.523598776f + t * 0.25f;
+
+    float angle1 =
+        (float)(triIdx + 1u) * 0.523598776f + t * 0.25f;
+
+    float2 triangle0 =
+        TrianglePoint(angle0);
+
+    float2 triangle1 =
+        TrianglePoint(angle1);
+
+    float2 star0 =
+        StarPoint(angle0, triIdx);
+
+    float2 star1 =
+        StarPoint(angle1, triIdx + 1u);
+
+    float2 p1 =
+        lerp(triangle0, star0, morph);
+
+    float2 p2 =
+        lerp(triangle1, star1, morph);
+
+    float2 p =
+        (vertIdx == 0u) ? float2(0, 0) :
+        ((vertIdx == 1u) ? p1 : p2);
+
+    return float4(p, 0, 1);
+}
+
+float4 GetColor(uint logicalIndex, float vertexCount, float t)
+{
+    float morph =
+        0.5f + 0.5f * sin(t * 0.65f);
+
+    return float4(
+        hsv2rgb(float3(
+            0.02f + morph * 0.15f,
+            0.9f,
+            1.0f)),
+        1);
+}
+)";
+
 static const VertexArtShaderDef g_VertexArtShaders[] = {
 	{ L"Spiral",				g_VertexArt_Spiral_Source,				VERTEXART_TOPOLOGY_POINTS,		1000,	0,		0,		0,		0,		0,		0	},
 	{ L"Grid",					g_VertexArt_Grid_Source,				VERTEXART_TOPOLOGY_POINTS,		2500,	0,		0,		0,		0,		0,		0	},
@@ -3257,7 +6240,6 @@ static const VertexArtShaderDef g_VertexArtShaders[] = {
 	{ L"dot art2",				g_VertexArt_DotArt_Source2,				VERTEXART_TOPOLOGY_TRIANGLE,	100000,	255,	255,	0,		0,		0,		240	},
 	{ L"RED HEXDROPS 5",		g_VertexArt_RedHexdrops5_Source,		VERTEXART_TOPOLOGY_TRIANGLE,	432,	255,	0,		0,		0,		0,		240	},
 	{ L"WOOZY",					g_VertexArt_Woozy_Source,				VERTEXART_TOPOLOGY_TRIANGLE,	13001,	0,		0,		0,		6,		240,	20	},
-	{ L"CRYB 4 KMACHINE",		g_VertexArt_Cryb4Kmachinewip_Source,	VERTEXART_TOPOLOGY_TRIANGLE,	100000,	0,		0,		0,		6,		240,	20	},
 	{ L"EQ Blocks",				g_VertexArt_EQBlocks_Source,			VERTEXART_TOPOLOGY_TRIANGLE,	9216,	255,	0,		0,		0,		0,		240	},
 	{ L"Polygons & Pikachus",	g_VertexArt_PolygonsAndPikachus_Source,	VERTEXART_TOPOLOGY_POINTS,		100000,	255,	0,		0,		0,		0,		240	},
 	{ L"dotto-chouhoukei",		g_VertexArt_DottoChouhoukei_Source,		VERTEXART_TOPOLOGY_POINTS,		100000,	255,	0,		0,		0,		0,		240	},
@@ -3272,6 +6254,125 @@ static const VertexArtShaderDef g_VertexArtShaders[] = {
 	{ L"negative_space",		g_VertexArt_NegativeSpace_Source,		VERTEXART_TOPOLOGY_TRIANGLE,	450,	0,		0,		0,		0,		0,		0	},
 	{ L"infinite_zoom",			g_VertexArt_InfiniteZoom_Source,		VERTEXART_TOPOLOGY_TRIANGLE,	144,	0,		0,		0,		0,		0,		0	},
 	{ L"Equilateral_Spidron",	g_VertexArt_Equilateral_Spidron_Source,	VERTEXART_TOPOLOGY_TRIANGLE,	48,		0,		0,		0,		0,		0,		0	},
+	{ L"Dumb_Snowflake",		g_VertexArt_Dumb_Snowflake_Source,		VERTEXART_TOPOLOGY_TRIANGLE,	180,	0,		0,		0,		0,		0,		0 },
+
+
+
+    { L"POC_WaveField",                  g_VertexArt_POC_WaveField_Source,                  VERTEXART_TOPOLOGY_POINTS,       2500, 0, 0, 0, 0, 0, 0 },
+    { L"POC_Ripple",                     g_VertexArt_POC_Ripple_Source,                     VERTEXART_TOPOLOGY_LINE_LOOP,    2000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_Lissajous",                  g_VertexArt_POC_Lissajous_Source,                  VERTEXART_TOPOLOGY_LINE_STRIP,   4000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_Starburst",                  g_VertexArt_POC_Starburst_Source,                  VERTEXART_TOPOLOGY_LINE_LOOP,    1000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_Orbitals",                   g_VertexArt_POC_Orbitals_Source,                   VERTEXART_TOPOLOGY_LINE_STRIP,   4000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_SpiralGalaxy",               g_VertexArt_POC_SpiralGalaxy_Source,               VERTEXART_TOPOLOGY_POINTS,       10000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_Helix",                      g_VertexArt_POC_Helix_Source,                      VERTEXART_TOPOLOGY_LINE_STRIP,   5000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_Vortex",                     g_VertexArt_POC_Vortex_Source,                     VERTEXART_TOPOLOGY_POINTS,       12000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_Flower",                     g_VertexArt_POC_Flower_Source,                     VERTEXART_TOPOLOGY_LINE_LOOP,    2000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_SineTunnel",                 g_VertexArt_POC_SineTunnel_Source,                 VERTEXART_TOPOLOGY_LINE_STRIP,   6000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_SphereCloud",                g_VertexArt_POC_SphereCloud_Source,                VERTEXART_TOPOLOGY_POINTS,       12000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_Torus",                      g_VertexArt_POC_Torus_Source,                      VERTEXART_TOPOLOGY_POINTS,       4096, 0, 0, 0, 0, 0, 0 },
+    { L"POC_ConcentricCircles",          g_VertexArt_POC_ConcentricCircles_Source,          VERTEXART_TOPOLOGY_LINE_LOOP,    4000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_Cloth",                      g_VertexArt_POC_Cloth_Source,                      VERTEXART_TOPOLOGY_POINTS,       4096, 0, 0, 0, 0, 0, 0 },
+    { L"POC_Radar",                      g_VertexArt_POC_Radar_Source,                      VERTEXART_TOPOLOGY_LINE_LOOP,    1000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_Kaleidoscope",               g_VertexArt_POC_Kaleidoscope_Source,               VERTEXART_TOPOLOGY_LINE_STRIP,   6000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_DNA",                        g_VertexArt_POC_DNA_Source,                        VERTEXART_TOPOLOGY_LINE_STRIP,   4000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_RainbowWave",                g_VertexArt_POC_RainbowWave_Source,                VERTEXART_TOPOLOGY_LINE_STRIP,   4000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_AudioPulse",                 g_VertexArt_POC_AudioPulse_Source,                 VERTEXART_TOPOLOGY_LINE_LOOP,    2000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_Starfield",                  g_VertexArt_POC_Starfield_Source,                  VERTEXART_TOPOLOGY_POINTS,       10000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_PlasmaRing",                 g_VertexArt_POC_PlasmaRing_Source,                 VERTEXART_TOPOLOGY_LINE_LOOP,    3000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_DoubleSpiral",               g_VertexArt_POC_DoubleSpiral_Source,               VERTEXART_TOPOLOGY_LINE_STRIP,   5000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_PulseSphere",                g_VertexArt_POC_PulseSphere_Source,                VERTEXART_TOPOLOGY_POINTS,       10000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_TwistedGrid",                g_VertexArt_POC_TwistedGrid_Source,                VERTEXART_TOPOLOGY_POINTS,       4096, 0, 0, 0, 0, 0, 0 },
+    { L"POC_Firework",                   g_VertexArt_POC_Firework_Source,                   VERTEXART_TOPOLOGY_POINTS,       8000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_Sonar",                      g_VertexArt_POC_Sonar_Source,                      VERTEXART_TOPOLOGY_LINE_LOOP,    2000, 0, 0, 0, 0, 0, 0 },
+
+    { L"POC_TrianglePulse",              g_VertexArt_POC_TrianglePulse_Source,              VERTEXART_TOPOLOGY_TRIANGLE,     3,    0, 0, 0, 0, 0, 0 },
+    { L"POC_TriangleExpandContract",     g_VertexArt_POC_TriangleExpandContract_Source,     VERTEXART_TOPOLOGY_TRIANGLE,     3,    0, 0, 0, 0, 0, 0 },
+    { L"POC_TriangleRotateAndScale",     g_VertexArt_POC_TriangleRotateAndScale_Source,     VERTEXART_TOPOLOGY_TRIANGLE,     3,    0, 0, 0, 0, 0, 0 },
+    { L"POC_TriangleSquashStretch",      g_VertexArt_POC_TriangleSquashStretch_Source,      VERTEXART_TOPOLOGY_TRIANGLE,     3,    0, 0, 0, 0, 0, 0 },
+    { L"POC_TriangleShear",              g_VertexArt_POC_TriangleShear_Source,              VERTEXART_TOPOLOGY_TRIANGLE,     3,    0, 0, 0, 0, 0, 0 },
+    { L"POC_TriangleTwist",              g_VertexArt_POC_TriangleTwist_Source,              VERTEXART_TOPOLOGY_TRIANGLE,     3,    0, 0, 0, 0, 0, 0 },
+    { L"POC_TriangleOrbitVertices",      g_VertexArt_POC_TriangleOrbitVertices_Source,      VERTEXART_TOPOLOGY_TRIANGLE,     3,    0, 0, 0, 0, 0, 0 },
+    { L"POC_TriangleBreathe",            g_VertexArt_POC_TriangleBreathe_Source,            VERTEXART_TOPOLOGY_TRIANGLE,     3,    0, 0, 0, 0, 0, 0 },
+    { L"POC_TriangleMelt",               g_VertexArt_POC_TriangleMelt_Source,               VERTEXART_TOPOLOGY_TRIANGLE,     3,    0, 0, 0, 0, 0, 0 },
+    { L"POC_TriangleFold",               g_VertexArt_POC_TriangleFold_Source,               VERTEXART_TOPOLOGY_TRIANGLE,     3,    0, 0, 0, 0, 0, 0 },
+    { L"POC_TriangleMorphToDiamond",     g_VertexArt_POC_TriangleMorphToDiamond_Source,     VERTEXART_TOPOLOGY_TRIANGLE,     6,    0, 0, 0, 0, 0, 0 },
+    { L"POC_TriangleWaveVertices",       g_VertexArt_POC_TriangleWaveVertices_Source,       VERTEXART_TOPOLOGY_TRIANGLE,     3,    0, 0, 0, 0, 0, 0 },
+    { L"POC_TriangleHeartbeat",           g_VertexArt_POC_TriangleHeartbeat_Source,          VERTEXART_TOPOLOGY_TRIANGLE,     3,    0, 0, 0, 0, 0, 0 },
+    { L"POC_TriangleSpinPulse",           g_VertexArt_POC_TriangleSpinPulse_Source,          VERTEXART_TOPOLOGY_TRIANGLE,     3,    0, 0, 0, 0, 0, 0 },
+    { L"POC_TriangleWobble",              g_VertexArt_POC_TriangleWobble_Source,             VERTEXART_TOPOLOGY_TRIANGLE,     3,    0, 0, 0, 0, 0, 0 },
+    { L"POC_TriangleBend",                g_VertexArt_POC_TriangleBend_Source,               VERTEXART_TOPOLOGY_TRIANGLE,     3,    0, 0, 0, 0, 0, 0 },
+    { L"POC_TriangleExplodeContract",     g_VertexArt_POC_TriangleExplodeContract_Source,    VERTEXART_TOPOLOGY_TRIANGLE,     3,    0, 0, 0, 0, 0, 0 },
+    { L"POC_TriangleRiseFall",            g_VertexArt_POC_TriangleRiseFall_Source,           VERTEXART_TOPOLOGY_TRIANGLE,     3,    0, 0, 0, 0, 0, 0 },
+    { L"POC_TriangleMorphSquircle",       g_VertexArt_POC_TriangleMorphSquircle_Source,      VERTEXART_TOPOLOGY_TRIANGLE,     3,    0, 0, 0, 0, 0, 0 },
+
+    { L"POC_TrianglesFormRotatingHexagon",    g_VertexArt_POC_TrianglesFormRotatingHexagon_Source,    VERTEXART_TOPOLOGY_TRIANGLE, 18,   0, 0, 0, 0, 0, 0 },
+    { L"POC_TrianglesExpandIntoHexagon",      g_VertexArt_POC_TrianglesExpandIntoHexagon_Source,      VERTEXART_TOPOLOGY_TRIANGLE, 18,   0, 0, 0, 0, 0, 0 },
+    { L"POC_TrianglesRotateIntoSquare",       g_VertexArt_POC_TrianglesRotateIntoSquare_Source,       VERTEXART_TOPOLOGY_TRIANGLE, 12,   0, 0, 0, 0, 0, 0 },
+    { L"POC_TrianglesRotateIntoPentagon",     g_VertexArt_POC_TrianglesRotateIntoPentagon_Source,     VERTEXART_TOPOLOGY_TRIANGLE, 15,   0, 0, 0, 0, 0, 0 },
+    { L"POC_TrianglesRotateIntoStar",         g_VertexArt_POC_TrianglesRotateIntoStar_Source,         VERTEXART_TOPOLOGY_TRIANGLE, 30,   0, 0, 0, 0, 0, 0 },
+    { L"POC_TrianglesSpinStarburst",          g_VertexArt_POC_TrianglesSpinStarburst_Source,          VERTEXART_TOPOLOGY_TRIANGLE, 36,   0, 0, 0, 0, 0, 0 },
+    { L"POC_TrianglesFormRotatingOctagon",    g_VertexArt_POC_TrianglesFormRotatingOctagon_Source,    VERTEXART_TOPOLOGY_TRIANGLE, 24,   0, 0, 0, 0, 0, 0 },
+    { L"POC_TrianglesFormRotatingDecagon",    g_VertexArt_POC_TrianglesFormRotatingDecagon_Source,    VERTEXART_TOPOLOGY_TRIANGLE, 30,   0, 0, 0, 0, 0, 0 },
+    { L"POC_TrianglesCollapseToCenter",       g_VertexArt_POC_TrianglesCollapseToCenter_Source,       VERTEXART_TOPOLOGY_TRIANGLE, 36,   0, 0, 0, 0, 0, 0 },
+    { L"POC_TrianglesExpandFromCenter",       g_VertexArt_POC_TrianglesExpandFromCenter_Source,       VERTEXART_TOPOLOGY_TRIANGLE, 48,   0, 0, 0, 0, 0, 0 },
+    { L"POC_TrianglesOrbitAndRotatePolygon",  g_VertexArt_POC_TrianglesOrbitAndRotatePolygon_Source,  VERTEXART_TOPOLOGY_TRIANGLE, 24,   0, 0, 0, 0, 0, 0 },
+    { L"POC_TrianglesMorphPolygonSides",      g_VertexArt_POC_TrianglesMorphPolygonSides_Source,      VERTEXART_TOPOLOGY_TRIANGLE, 24,   0, 0, 0, 0, 0, 0 },
+    { L"POC_TrianglesSpiralPolygon",          g_VertexArt_POC_TrianglesSpiralPolygon_Source,          VERTEXART_TOPOLOGY_TRIANGLE, 3000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_TrianglesRotateScaleIndependently",g_VertexArt_POC_TrianglesRotateScaleIndependently_Source,VERTEXART_TOPOLOGY_TRIANGLE, 192, 0, 0, 0, 0, 0, 0 },
+    { L"POC_TrianglesBuildGrowingFlower",     g_VertexArt_POC_TrianglesBuildGrowingFlower_Source,     VERTEXART_TOPOLOGY_TRIANGLE, 36,   0, 0, 0, 0, 0, 0 },
+    { L"POC_TrianglesFlowerPetalsRotate",     g_VertexArt_POC_TrianglesFlowerPetalsRotate_Source,     VERTEXART_TOPOLOGY_TRIANGLE, 48,   0, 0, 0, 0, 0, 0 },
+    { L"POC_TrianglesBuildRotatingGear",      g_VertexArt_POC_TrianglesBuildRotatingGear_Source,      VERTEXART_TOPOLOGY_TRIANGLE, 48,   0, 0, 0, 0, 0, 0 },
+    { L"POC_TrianglesExplodeIntoCircle",      g_VertexArt_POC_TrianglesExplodeIntoCircle_Source,      VERTEXART_TOPOLOGY_TRIANGLE, 3000, 0, 0, 0, 0, 0, 0 },
+    { L"POC_TrianglesCollapseFromPolygon",    g_VertexArt_POC_TrianglesCollapseFromPolygon_Source,    VERTEXART_TOPOLOGY_TRIANGLE, 30,   0, 0, 0, 0, 0, 0 },
+
+    { L"POC_TriangulatedTriangleToSquare",
+      g_VertexArt_POC_TriangulatedTriangleToSquare_Source,
+      VERTEXART_TOPOLOGY_TRIANGLE,
+      36,
+      0, 0, 0, 0, 0, 0 },
+
+    { L"POC_TriangulatedSquareToOctagon",
+      g_VertexArt_POC_TriangulatedSquareToOctagon_Source,
+      VERTEXART_TOPOLOGY_TRIANGLE,
+      24,
+      0, 0, 0, 0, 0, 0 },
+
+    { L"POC_TriangulatedPentagonToStar",
+      g_VertexArt_POC_TriangulatedPentagonToStar_Source,
+      VERTEXART_TOPOLOGY_TRIANGLE,
+      30,
+      0, 0, 0, 0, 0, 0 },
+
+    { L"POC_TriangulatedCircleToFlower",
+      g_VertexArt_POC_TriangulatedCircleToFlower_Source,
+      VERTEXART_TOPOLOGY_TRIANGLE,
+      36,
+      0, 0, 0, 0, 0, 0 },
+
+    { L"POC_TriangulatedHexagonToGear",
+      g_VertexArt_POC_TriangulatedHexagonToGear_Source,
+      VERTEXART_TOPOLOGY_TRIANGLE,
+      36,
+      0, 0, 0, 0, 0, 0 },
+
+    { L"POC_TriangulatedCircleToStar",
+      g_VertexArt_POC_TriangulatedCircleToStar_Source,
+      VERTEXART_TOPOLOGY_TRIANGLE,
+      36,
+      0, 0, 0, 0, 0, 0 },
+
+    { L"POC_TriangulatedCircleToFlower",
+      g_VertexArt_POC_TriangulatedCircleToFlower_Source,
+      VERTEXART_TOPOLOGY_TRIANGLE,
+      36,
+      0, 0, 0, 0, 0, 0 },
+
+    { L"POC_TriangulatedTriangleToStar",
+      g_VertexArt_POC_TriangulatedTriangleToStar_Source,
+      VERTEXART_TOPOLOGY_TRIANGLE,
+      36,
+      0, 0, 0, 0, 0, 0 },
+
 
 };
 
