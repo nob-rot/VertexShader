@@ -63,10 +63,10 @@ float4 GetColor(uint logicalIndex, float vertexCount, float t);
 
 uint ResolveVertexIndex(uint vertexId, uint mode, uint vertexCount)
 {
-    if (mode == 3)
+    if (mode == 2)
         return vertexId % max(vertexCount, 1);
 
-    if (mode == 5)
+    if (mode == 0)
     {
         uint triIndex = vertexId / 3;
         uint corner = vertexId % 3;
